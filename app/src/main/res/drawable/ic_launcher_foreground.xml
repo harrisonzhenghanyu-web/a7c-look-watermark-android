@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer amber lens ring -->
+    <path
+        android:fillColor="#262A36"
+        android:strokeColor="#E8A848"
+        android:strokeWidth="3.5"
+        android:pathData="M54,28 A26,26 0 1,0 54,80 A26,26 0 1,0 54,28 Z" />
+    <!-- Inner lens ring -->
+    <path
+        android:fillColor="#12141C"
+        android:strokeColor="#DCE0E8"
+        android:strokeWidth="3"
+        android:pathData="M54,36 A18,18 0 1,0 54,72 A18,18 0 1,0 54,36 Z" />
+    <!-- Lens core -->
+    <path
+        android:fillColor="#2A3040"
+        android:pathData="M54,44 A10,10 0 1,0 54,64 A10,10 0 1,0 54,44 Z" />
+    <!-- Specular dot -->
+    <path
+        android:fillColor="#D9FFFFFF"
+        android:pathData="M49,47 A3,3 0 1,0 49,53 A3,3 0 1,0 49,47 Z" />
+    <!-- Amber flash badge -->
+    <path
+        android:fillColor="#E8A848"
+        android:pathData="M68,26 h12 a2.5,2.5 0 0,1 2.5,2.5 v2 a2.5,2.5 0 0,1 -2.5,2.5 h-12 a2.5,2.5 0 0,1 -2.5,-2.5 v-2 a2.5,2.5 0 0,1 2.5,-2.5 z" />
+</vector>

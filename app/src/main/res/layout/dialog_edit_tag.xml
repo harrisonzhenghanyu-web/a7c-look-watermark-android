@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="滤镜包名"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp" />
+
+    <AutoCompleteTextView
+        android:id="@+id/etPack"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="例如：内置优化V5"
+        android:inputType="text" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="滤镜名"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp" />
+
+    <AutoCompleteTextView
+        android:id="@+id/etLook"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="例如：富士 NC"
+        android:inputType="text" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="强度 (%) "
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp" />
+
+    <EditText
+        android:id="@+id/etStrength"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:inputType="number"
+        android:text="100" />
+</LinearLayout>

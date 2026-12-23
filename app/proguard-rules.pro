@@ -1,0 +1,1 @@
+# Keep classes minimal rules
