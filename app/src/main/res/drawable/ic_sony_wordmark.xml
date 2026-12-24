@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="112dp"
+    android:height="20dp"
+    android:viewportWidth="560"
+    android:viewportHeight="100">
+    <!-- Slab-serif SONY wordmark (Clarendon/Egyptian geometry, crisp at any resolution) -->
+    <!-- S -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M90,2 L90,28 L80,28 C76,17 65,11 50,11 C36,11 26,17 26,26 C26,35 35,39 54,43 C80,48 96,55 96,73 C96,91 79,100 54,100 C40,100 28,96 20,90 L14,98 L6,98 L6,68 L16,68 C21,82 34,90 52,90 C68,90 79,84 79,74 C79,64 69,60 49,56 C24,51 9,44 9,27 C9,10 26,0 50,0 C63,0 74,4 81,9 L84,2 Z" />
+    <!-- O -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M191,0 C231,0 260,21 260,50 C260,79 231,100 191,100 C151,100 122,79 122,50 C122,21 151,0 191,0 Z M191,12 C164,12 146,28 146,50 C146,72 164,88 191,88 C218,88 236,72 236,50 C236,28 218,12 191,12 Z" />
+    <!-- N -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M278,0 L320,0 L320,10 L314,10 L380,79 L380,10 L364,10 L364,0 L414,0 L414,10 L398,10 L398,100 L382,100 L312,26 L312,90 L328,90 L328,100 L278,100 L278,90 L294,90 L294,10 L278,10 Z" />
+    <!-- Y -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M428,0 L478,0 L478,10 L463,10 L495,52 L527,10 L511,10 L511,0 L560,0 L560,10 L544,10 L503,63 L503,90 L520,90 L520,100 L465,100 L465,90 L483,90 L483,63 L443,10 L428,10 Z" />
+</vector>

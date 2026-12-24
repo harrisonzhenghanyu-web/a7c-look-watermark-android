@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_dark"
@@ -22,16 +21,25 @@
             android:layout_weight="1"
             android:text="A7C 滤镜水印"
             android:textColor="@color/text_primary"
-            android:textSize="17sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnWifi"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
+            android:text="Wi-Fi 传图"
+            android:textSize="12sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnOpenSd"
             style="@style/Widget.Material3.Button"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:text="打开 SD 卡"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
     </LinearLayout>
 
     <!-- 状态摘要 -->
@@ -42,7 +50,7 @@
         android:background="#171922"
         android:paddingHorizontal="12dp"
         android:paddingVertical="6dp"
-        android:text="请点击右上角「打开 SD 卡」，选择插入读卡器的 SD 卡根目录"
+        android:text="点「Wi-Fi 传图」连相机热点，或点「打开 SD 卡」读取读卡器"
         android:textColor="@color/text_secondary"
         android:textSize="12sp" />
 
@@ -69,9 +77,9 @@
             android:layout_gravity="center"
             android:gravity="center"
             android:padding="24dp"
-            android:text="插入 Type-C 读卡器后\n点「打开 SD 卡」授权根目录\n\n会自动读取 ZVC/LOOK_LOG.TSV\n并匹配每张照片的滤镜"
+            android:text="Wi-Fi 传图：相机开「发送至智能手机」\n手机连热点后点右上角「Wi-Fi 传图」\n\n或插 Type-C 读卡器点「打开 SD 卡」\n支持加水印，也支持选「无水印」原图直出"
             android:textColor="#6B7280"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
     </FrameLayout>
 
     <!-- 当前照片切换与标注条 -->
@@ -81,7 +89,7 @@
         android:background="@color/surface_dark"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
+        android:paddingHorizontal="6dp"
         android:paddingVertical="6dp">
 
         <com.google.android.material.button.MaterialButton
@@ -124,194 +132,206 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- 样式控制区（可滚动） -->
-    <ScrollView
+    <!-- 样式控制区 -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="#181B23"
-        android:maxHeight="200dp">
+        android:orientation="vertical"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp">
 
+        <!-- 样式（含 无水印）+ 浅色主题 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="8dp">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <!-- 样式 + 主题 -->
-            <LinearLayout
-                android:layout_width="match_parent"
+            <RadioGroup
+                android:id="@+id/rgStyle"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
+                android:layout_weight="1"
                 android:orientation="horizontal">
 
-                <RadioGroup
-                    android:id="@+id/rgStyle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="horizontal">
-
-                    <RadioButton
-                        android:id="@+id/rbPill"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:checked="true"
-                        android:text="角标"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <RadioButton
-                        android:id="@+id/rbFrame"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="6dp"
-                        android:text="相框"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <RadioButton
-                        android:id="@+id/rbMinimal"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="6dp"
-                        android:text="极简"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-                </RadioGroup>
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/swLightTheme"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="浅色 "
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <!-- 显示项开关 -->
-            <HorizontalScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <CheckBox
-                        android:id="@+id/cbLogo"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:checked="true"
-                        android:text="SONY Logo"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <CheckBox
-                        android:id="@+id/cbPack"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:checked="true"
-                        android:text="滤镜包"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <CheckBox
-                        android:id="@+id/cbSlot"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:checked="false"
-                        android:text="槽位#"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <CheckBox
-                        android:id="@+id/cbStrength"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:checked="true"
-                        android:text="强度%"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <CheckBox
-                        android:id="@+id/cbTweaks"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:checked="true"
-                        android:text="微调"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <CheckBox
-                        android:id="@+id/cbExif"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:checked="true"
-                        android:text="EXIF"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <CheckBox
-                        android:id="@+id/cbTime"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:checked="false"
-                        android:text="时间"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-                </LinearLayout>
-            </HorizontalScrollView>
-
-            <!-- 位置 + 字号 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="位置:"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-
-                <Spinner
-                    android:id="@+id/spPosition"
+                <RadioButton
+                    android:id="@+id/rbFrame"
                     android:layout_width="wrap_content"
                     android:layout_height="34dp"
-                    android:layout_marginStart="4dp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:text="字号:"
-                    android:textColor="@color/text_secondary"
+                    android:checked="true"
+                    android:text="相框"
+                    android:textColor="@color/text_primary"
                     android:textSize="12sp" />
 
-                <SeekBar
-                    android:id="@+id/sbScale"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:max="110"
-                    android:progress="40" />
-            </LinearLayout>
+                <RadioButton
+                    android:id="@+id/rbPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginStart="4dp"
+                    android:text="角标"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
 
-            <!-- 导出进度条 -->
-            <ProgressBar
-                android:id="@+id/progressBar"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
+                <RadioButton
+                    android:id="@+id/rbMinimal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginStart="4dp"
+                    android:text="极简"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <RadioButton
+                    android:id="@+id/rbNone"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginStart="4dp"
+                    android:text="无水印"
+                    android:textColor="@color/accent_amber"
+                    android:textSize="12sp" />
+            </RadioGroup>
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/swLightTheme"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:visibility="gone" />
+                android:checked="true"
+                android:text="浅色 "
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
         </LinearLayout>
-    </ScrollView>
+
+        <!-- 显示项开关 -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <CheckBox
+                    android:id="@+id/cbPrefix"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:checked="true"
+                    android:text="A7C Look Picker"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+
+                <CheckBox
+                    android:id="@+id/cbLogo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:checked="true"
+                    android:text="SONY Logo"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+
+                <CheckBox
+                    android:id="@+id/cbPack"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:checked="true"
+                    android:text="滤镜包"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+
+                <CheckBox
+                    android:id="@+id/cbSlot"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:checked="false"
+                    android:text="槽位#"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+
+                <CheckBox
+                    android:id="@+id/cbStrength"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:checked="true"
+                    android:text="强度%"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+
+                <CheckBox
+                    android:id="@+id/cbTweaks"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:checked="true"
+                    android:text="微调"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+
+                <CheckBox
+                    android:id="@+id/cbExif"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:checked="true"
+                    android:text="EXIF"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+
+                <CheckBox
+                    android:id="@+id/cbTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:checked="false"
+                    android:text="时间"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <!-- 位置 + 字号 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="位置:"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <Spinner
+                android:id="@+id/spPosition"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="4dp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:text="字号:"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <SeekBar
+                android:id="@+id/sbScale"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="110"
+                android:progress="40" />
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/progressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <!-- 底部操作按钮 -->
     <LinearLayout

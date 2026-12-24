@@ -15,11 +15,21 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.documentfile.provider.DocumentFile
+import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.lifecycleScope
 import com.a7c.watermark.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 class MainActivity : AppCompatActivity() {
 
@@ -30,6 +40,7 @@ class MainActivity : AppCompatActivity() {
     private var currentIndex = -1
     private var cachedPreviewSrc: Bitmap? = null
     private var cachedPreviewUri: Uri? = null
+    private var lastWifiHost = "http://192.168.122.1:7790"
 
     private val openSdTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -57,6 +68,7 @@ class MainActivity : AppCompatActivity() {
         binding.spPosition.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, posLabels)
 
         binding.btnOpenSd.setOnClickListener { openSdTree.launch(null) }
+        binding.btnWifi.setOnClickListener { showWifiDialog() }
         binding.btnPrev.setOnClickListener {
             if (items.isNotEmpty() && currentIndex > 0) {
                 currentIndex--
@@ -77,7 +89,7 @@ class MainActivity : AppCompatActivity() {
         binding.rgStyle.setOnCheckedChangeListener { _, _ -> reRender() }
         binding.swLightTheme.setOnCheckedChangeListener { _, _ -> reRender() }
         listOf(
-            binding.cbLogo, binding.cbPack, binding.cbSlot,
+            binding.cbPrefix, binding.cbLogo, binding.cbPack, binding.cbSlot,
             binding.cbStrength, binding.cbTweaks, binding.cbExif, binding.cbTime
         ).forEach { it.setOnCheckedChangeListener { _, _ -> reRender() } }
 
@@ -96,9 +108,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentConfig(): WatermarkConfig {
         val style = when (binding.rgStyle.checkedRadioButtonId) {
-            R.id.rbFrame -> WatermarkStyle.FRAME
+            R.id.rbPill -> WatermarkStyle.PILL
             R.id.rbMinimal -> WatermarkStyle.MINIMAL
-            else -> WatermarkStyle.PILL
+            R.id.rbNone -> WatermarkStyle.NONE
+            else -> WatermarkStyle.FRAME
         }
         val pos = when (binding.spPosition.selectedItemPosition) {
             1 -> WatermarkPos.BL
@@ -112,6 +125,7 @@ class MainActivity : AppCompatActivity() {
             position = pos,
             lightTheme = binding.swLightTheme.isChecked,
             scale = scale,
+            showPrefix = binding.cbPrefix.isChecked,
             showLogo = binding.cbLogo.isChecked,
             showPack = binding.cbPack.isChecked,
             showSlot = binding.cbSlot.isChecked,
@@ -120,6 +134,173 @@ class MainActivity : AppCompatActivity() {
             showExif = binding.cbExif.isChecked,
             showTime = binding.cbTime.isChecked
         )
+    }
+
+    private fun showWifiDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 28, 48, 12)
+        }
+        val etUrl = EditText(this).apply {
+            setText(lastWifiHost)
+            hint = "http://192.168.122.1:7790"
+        }
+        val tvCount = TextView(this).apply {
+            text = "\n拉取最新照片数量（留空 = 全部）："
+            textSize = 12f
+        }
+        val etLimit = EditText(this).apply {
+            setText("15")
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        box.addView(TextView(this).apply {
+            text = "相机地址（连相机热点时保持默认即可）："
+            textSize = 12f
+        })
+        box.addView(etUrl)
+        box.addView(tvCount)
+        box.addView(etLimit)
+
+        AlertDialog.Builder(this)
+            .setTitle("从相机 Wi-Fi 拉取原图")
+            .setView(box)
+            .setPositiveButton("开始拉取") { _, _ ->
+                val url = etUrl.text.toString().trim().trimEnd('/')
+                val limit = etLimit.text.toString().trim().toIntOrNull() ?: 0
+                if (url.isNotEmpty()) {
+                    lastWifiHost = url
+                    pullFromWifi(url, limit)
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun readPhotoMetaFromFile(file: File): PhotoMeta {
+        var captureTime: LocalDateTime? = null
+        var camera = ""
+        var focal = ""
+        var aperture = ""
+        var shutter = ""
+        var iso = ""
+        var orientation = ExifInterface.ORIENTATION_NORMAL
+        var artistRaw = ""
+        try {
+            val exif = ExifInterface(file.absolutePath)
+            orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            camera = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim().orEmpty()
+            val artistBytes = exif.getAttributeBytes(ExifInterface.TAG_ARTIST)
+            artistRaw = if (artistBytes != null && artistBytes.isNotEmpty()) {
+                String(artistBytes, Charsets.UTF_8).trimEnd('\u0000').trim()
+            } else {
+                exif.getAttribute(ExifInterface.TAG_ARTIST)?.trim().orEmpty()
+            }
+            captureTime = LookParser.parseTimestamp(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
+                ?: LookParser.parseTimestamp(exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED))
+                ?: LookParser.parseTimestamp(exif.getAttribute(ExifInterface.TAG_DATETIME))
+            exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, -1.0).takeIf { it > 0 }?.let {
+                focal = "${kotlin.math.round(it).toInt()}mm"
+            }
+            exif.getAttributeDouble(ExifInterface.TAG_F_NUMBER, -1.0).takeIf { it > 0 }?.let {
+                aperture = "f/${"%.1f".format(it).replace(".0", "")}"
+            }
+            exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, -1.0).takeIf { it > 0 }?.let {
+                shutter = if (it < 1.0) "1/${kotlin.math.round(1.0 / it).toInt()}s" else "${"%.1f".format(it).replace(".0", "")}s"
+            }
+            val isoStr = exif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
+                ?: exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS)
+            if (!isoStr.isNullOrBlank()) iso = "ISO ${isoStr.trim()}"
+        } catch (_: Exception) {
+        }
+        if (captureTime == null && file.lastModified() > 0L) {
+            captureTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(file.lastModified()), ZoneId.systemDefault())
+                .withNano(0)
+        }
+        return PhotoMeta(Uri.fromFile(file), file.name, captureTime, camera, focal, aperture, shutter, iso, orientation, artistRaw)
+    }
+
+    private fun pullFromWifi(baseUrl: String, limit: Int) {
+        binding.btnWifi.isEnabled = false
+        binding.btnOpenSd.isEnabled = false
+        binding.progressBar.visibility = View.VISIBLE
+        binding.progressBar.isIndeterminate = true
+        binding.tvStatus.text = "正在连接 $baseUrl …"
+
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                try {
+                    val conn = (URL("$baseUrl/api/photos").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 10000
+                    }
+                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    conn.disconnect()
+
+                    val arr = JSONObject(body).optJSONArray("photos")
+                    val allNames = mutableListOf<String>()
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val nm = arr.getJSONObject(i).optString("name", "")
+                            if (nm.isNotBlank()) allNames += nm
+                        }
+                    }
+                    if (allNames.isEmpty()) {
+                        return@withContext emptyList<PhotoItem>() to "相机未返回任何照片"
+                    }
+                    allNames.sort()
+                    val selected = if (limit > 0 && allNames.size > limit) allNames.takeLast(limit) else allNames
+
+                    val cacheDir = File(cacheDir, "wifi_photos").apply { mkdirs() }
+                    val pulled = mutableListOf<PhotoItem>()
+                    withContext(Dispatchers.Main) {
+                        binding.progressBar.isIndeterminate = false
+                        binding.progressBar.max = selected.size
+                        binding.progressBar.progress = 0
+                    }
+                    for ((idx, nm) in selected.withIndex()) {
+                        val enc = URLEncoder.encode(nm, "UTF-8")
+                        val dst = File(cacheDir, nm)
+                        if (!dst.exists() || dst.length() == 0L) {
+                            val c = (URL("$baseUrl/api/photo?name=$enc").openConnection() as HttpURLConnection).apply {
+                                connectTimeout = 6000
+                                readTimeout = 30000
+                            }
+                            c.inputStream.use { ins ->
+                                FileOutputStream(dst).use { out -> ins.copyTo(out) }
+                            }
+                            c.disconnect()
+                        }
+                        val meta = readPhotoMetaFromFile(dst)
+                        val (ev, st) = LookParser.matchPhoto(meta, emptyList())
+                        pulled += PhotoItem(meta, ev, st)
+                        withContext(Dispatchers.Main) {
+                            binding.progressBar.progress = idx + 1
+                            binding.tvStatus.text = "Wi-Fi 拉取中 ${idx + 1}/${selected.size}: $nm"
+                        }
+                    }
+                    val exifHits = pulled.count { it.status == "EXIF直读" }
+                    pulled to "Wi-Fi 拉取完成：${pulled.size} 张（EXIF直读 $exifHits 张）"
+                } catch (e: Exception) {
+                    emptyList<PhotoItem>() to "Wi-Fi 连接失败：${e.message}"
+                }
+            }
+
+            binding.btnWifi.isEnabled = true
+            binding.btnOpenSd.isEnabled = true
+            binding.progressBar.isIndeterminate = false
+            binding.progressBar.visibility = View.GONE
+            binding.tvStatus.text = res.second
+
+            if (res.first.isNotEmpty()) {
+                items.clear()
+                items.addAll(res.first)
+                currentIndex = items.size - 1
+                binding.tvEmptyHint.visibility = View.GONE
+                renderCurrentPreview()
+            } else {
+                Toast.makeText(this@MainActivity, res.second, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun loadSdCard(treeUri: Uri) {
@@ -132,7 +313,6 @@ class MainActivity : AppCompatActivity() {
                 val root = DocumentFile.fromTreeUri(this@MainActivity, treeUri)
                     ?: return@withContext Triple(emptyList<LookEvent>(), emptyList<PhotoItem>(), "无法读取所选目录")
 
-                // 查找 ZVC 目录
                 val zvcDir = root.listFiles().firstOrNull {
                     it.isDirectory && it.name.equals("ZVC", ignoreCase = true)
                 }
@@ -143,7 +323,7 @@ class MainActivity : AppCompatActivity() {
                 if (zvcDir != null) {
                     for (f in zvcDir.listFiles()) {
                         val n = f.name ?: continue
-                        if (f.isFile && (n.startsWith("LOOK_LOG", ignoreCase = true))) {
+                        if (f.isFile && n.startsWith("LOOK_LOG", ignoreCase = true)) {
                             logUris += f.uri
                         } else if (f.isFile && n.endsWith(".bin", ignoreCase = true)) {
                             val (pk, looks) = LookParser.parseBinPack(contentResolver, f)
@@ -151,7 +331,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                // 如果用户直接选了子目录，也检查根目录下的 LOOK_LOG.TSV
                 if (logUris.isEmpty()) {
                     root.listFiles().firstOrNull {
                         it.isFile && it.name?.startsWith("LOOK_LOG", ignoreCase = true) == true
@@ -160,7 +339,6 @@ class MainActivity : AppCompatActivity() {
 
                 val (parsedEvents, skipped) = LookParser.parseLookLog(contentResolver, logUris)
 
-                // 收集图片（优先 DCIM，否则当前目录）
                 val dcimDir = root.listFiles().firstOrNull {
                     it.isDirectory && it.name.equals("DCIM", ignoreCase = true)
                 } ?: root
@@ -189,8 +367,8 @@ class MainActivity : AppCompatActivity() {
                 packCatalog.clear()
                 packCatalog.putAll(foundPacks)
 
-                val matchedCount = matchedItems.count { it.status == "已匹配" }
-                val summary = "日志 ${parsedEvents.size} 条（跳过 $skipped） | 照片 ${matchedItems.size} 张（已匹配 $matchedCount） | 滤镜包 ${foundPacks.size} 个"
+                val matchedCount = matchedItems.count { it.status == "已匹配" || it.status == "EXIF直读" }
+                val summary = "日志 ${parsedEvents.size} 条（跳过 $skipped） | 照片 ${matchedItems.size} 张（已识别 $matchedCount） | 滤镜包 ${foundPacks.size} 个"
                 Triple(parsedEvents, matchedItems, summary)
             }
 
@@ -203,8 +381,7 @@ class MainActivity : AppCompatActivity() {
             binding.tvStatus.text = result.third
 
             if (items.isNotEmpty()) {
-                // 默认跳到最后一张（通常是最新的、有日志匹配的照片）
-                val lastMatched = items.indexOfLast { it.status == "已匹配" }
+                val lastMatched = items.indexOfLast { it.status == "EXIF直读" || it.status == "已匹配" }
                 currentIndex = if (lastMatched >= 0) lastMatched else items.size - 1
                 binding.tvEmptyHint.visibility = View.GONE
                 renderCurrentPreview()
@@ -237,7 +414,7 @@ class MainActivity : AppCompatActivity() {
                     cachedPreviewUri = item.meta.uri
                     bmp
                 }
-                WatermarkRenderer.render(src, item.entry, item.meta, cfg)
+                WatermarkRenderer.render(this@MainActivity, src, item.entry, item.meta, cfg)
             }
             binding.ivPreview.setImageBitmap(preview)
         }
@@ -292,12 +469,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveToGallery(item: PhotoItem, cfg: WatermarkConfig): Boolean {
         return try {
-            val fullSrc = WatermarkRenderer.decodeOrientedBitmap(contentResolver, item.meta, maxSide = null)
-            val result = WatermarkRenderer.render(fullSrc, item.entry, item.meta, cfg)
-            fullSrc.recycle()
-
             val baseName = item.meta.filename.substringBeforeLast('.')
-            val outName = "${baseName}_wm.jpg"
+            val outName = if (cfg.style == WatermarkStyle.NONE) item.meta.filename else "${baseName}_wm.jpg"
 
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, outName)
@@ -308,10 +481,23 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
-            contentResolver.openOutputStream(uri)?.use { out ->
-                result.compress(Bitmap.CompressFormat.JPEG, 95, out)
+
+            if (cfg.style == WatermarkStyle.NONE) {
+                // 无水印模式：直接无损拷贝原图字节，零重压缩、100% 保留完整 EXIF！
+                contentResolver.openInputStream(item.meta.uri)?.use { ins ->
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        ins.copyTo(out)
+                    }
+                } ?: return false
+            } else {
+                val fullSrc = WatermarkRenderer.decodeOrientedBitmap(contentResolver, item.meta, maxSide = null)
+                val result = WatermarkRenderer.render(this, fullSrc, item.entry, item.meta, cfg)
+                fullSrc.recycle()
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    result.compress(Bitmap.CompressFormat.JPEG, 96, out)
+                }
+                result.recycle()
             }
-            result.recycle()
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 values.clear()
@@ -326,7 +512,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun exportSingle() {
         if (currentIndex !in items.indices) {
-            Toast.makeText(this, "请先打开 SD 卡加载照片", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "请先通过 Wi-Fi 或 SD 卡加载照片", Toast.LENGTH_SHORT).show()
             return
         }
         val item = items[currentIndex]
@@ -337,10 +523,11 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) { saveToGallery(item, cfg) }
             binding.btnExportSingle.isEnabled = true
-            binding.tvStatus.text = if (ok) "已导出到相册：Pictures/A7C水印" else "导出失败"
+            val mode = if (cfg.style == WatermarkStyle.NONE) "原图直出" else "水印成片"
+            binding.tvStatus.text = if (ok) "已导出($mode)：Pictures/A7C水印" else "导出失败"
             Toast.makeText(
                 this@MainActivity,
-                if (ok) "已保存到相册 Pictures/A7C水印" else "导出失败，请重试",
+                if (ok) "已保存 $mode 到相册 Pictures/A7C水印" else "导出失败，请重试",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -348,7 +535,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun exportAll() {
         if (items.isEmpty()) {
-            Toast.makeText(this, "请先打开 SD 卡加载照片", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "请先通过 Wi-Fi 或 SD 卡加载照片", Toast.LENGTH_SHORT).show()
             return
         }
         val cfg = currentConfig()

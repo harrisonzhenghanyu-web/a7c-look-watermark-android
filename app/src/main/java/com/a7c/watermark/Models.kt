@@ -49,7 +49,7 @@ data class PhotoMeta(
 ) {
     fun exifLine(): String = listOf(camera, focalLength, aperture, shutter, iso)
         .filter { it.isNotBlank() }
-        .joinToString("  ·  ")
+        .joinToString("   ")
 }
 
 data class PhotoItem(
@@ -58,14 +58,15 @@ data class PhotoItem(
     var status: String = "未匹配"
 )
 
-enum class WatermarkStyle { PILL, FRAME, MINIMAL }
+enum class WatermarkStyle { NONE, PILL, FRAME, MINIMAL }
 enum class WatermarkPos { BR, BL, TR, TL }
 
 data class WatermarkConfig(
-    val style: WatermarkStyle = WatermarkStyle.PILL,
+    val style: WatermarkStyle = WatermarkStyle.FRAME,
     val position: WatermarkPos = WatermarkPos.BR,
-    val lightTheme: Boolean = false,
+    val lightTheme: Boolean = true,
     val scale: Float = 1.0f,
+    val showPrefix: Boolean = true,
     val showLogo: Boolean = true,
     val showPack: Boolean = true,
     val showSlot: Boolean = false,
