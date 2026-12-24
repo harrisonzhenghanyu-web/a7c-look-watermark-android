@@ -19,10 +19,22 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
+            android:singleLine="true"
             android:text="A7C 滤镜水印"
             android:textColor="@color/text_primary"
-            android:textSize="16sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnLutMgr"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="8dp"
+            android:text="LUT管理"
+            android:textSize="12sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnWifi"
@@ -30,7 +42,9 @@
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:layout_marginEnd="6dp"
-            android:text="Wi-Fi 传图"
+            android:minWidth="0dp"
+            android:paddingHorizontal="10dp"
+            android:text="Wi-Fi"
             android:textSize="12sp" />
 
         <com.google.android.material.button.MaterialButton
@@ -38,7 +52,9 @@
             style="@style/Widget.Material3.Button"
             android:layout_width="wrap_content"
             android:layout_height="38dp"
-            android:text="打开 SD 卡"
+            android:minWidth="0dp"
+            android:paddingHorizontal="10dp"
+            android:text="SD 卡"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -141,56 +157,80 @@
         android:paddingHorizontal="10dp"
         android:paddingVertical="6dp">
 
-        <!-- 样式（含 无水印）+ 浅色主题 -->
+        <!-- 样式（含 拍立得 / 居中框 / 无水印）+ 浅色主题 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <RadioGroup
-                android:id="@+id/rgStyle"
+            <HorizontalScrollView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:orientation="horizontal">
+                android:scrollbars="none">
 
-                <RadioButton
-                    android:id="@+id/rbFrame"
+                <RadioGroup
+                    android:id="@+id/rgStyle"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:checked="true"
-                    android:text="相框"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
 
-                <RadioButton
-                    android:id="@+id/rbPill"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginStart="4dp"
-                    android:text="角标"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
+                    <RadioButton
+                        android:id="@+id/rbPolaroid"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:checked="true"
+                        android:text="拍立得"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
 
-                <RadioButton
-                    android:id="@+id/rbMinimal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginStart="4dp"
-                    android:text="极简"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
+                    <RadioButton
+                        android:id="@+id/rbCentered"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="4dp"
+                        android:text="居中框"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
 
-                <RadioButton
-                    android:id="@+id/rbNone"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginStart="4dp"
-                    android:text="无水印"
-                    android:textColor="@color/accent_amber"
-                    android:textSize="12sp" />
-            </RadioGroup>
+                    <RadioButton
+                        android:id="@+id/rbFrame"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="4dp"
+                        android:text="相框"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/rbPill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="4dp"
+                        android:text="角标"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/rbMinimal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="4dp"
+                        android:text="极简"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/rbNone"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="4dp"
+                        android:text="无水印"
+                        android:textColor="@color/accent_amber"
+                        android:textSize="12sp" />
+                </RadioGroup>
+            </HorizontalScrollView>
 
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/swLightTheme"

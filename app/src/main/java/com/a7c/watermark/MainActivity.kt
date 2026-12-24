@@ -41,16 +41,18 @@ class MainActivity : AppCompatActivity() {
     private var cachedPreviewSrc: Bitmap? = null
     private var cachedPreviewUri: Uri? = null
     private var lastWifiHost = "http://192.168.122.1:7790"
+    private var lastSdTreeUri: Uri? = null
 
     private val openSdTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             try {
                 contentResolver.takePersistableUriPermission(
                     uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             } catch (_: Exception) {
             }
+            lastSdTreeUri = uri
             loadSdCard(uri)
         }
     }
@@ -69,6 +71,11 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnOpenSd.setOnClickListener { openSdTree.launch(null) }
         binding.btnWifi.setOnClickListener { showWifiDialog() }
+        binding.btnLutMgr.setOnClickListener {
+            val i = Intent(this, LutManagerActivity::class.java)
+            lastSdTreeUri?.let { i.putExtra("sd_tree_uri", it.toString()) }
+            startActivity(i)
+        }
         binding.btnPrev.setOnClickListener {
             if (items.isNotEmpty() && currentIndex > 0) {
                 currentIndex--
@@ -108,10 +115,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentConfig(): WatermarkConfig {
         val style = when (binding.rgStyle.checkedRadioButtonId) {
+            R.id.rbCentered -> WatermarkStyle.CENTERED
+            R.id.rbFrame -> WatermarkStyle.FRAME
             R.id.rbPill -> WatermarkStyle.PILL
             R.id.rbMinimal -> WatermarkStyle.MINIMAL
             R.id.rbNone -> WatermarkStyle.NONE
-            else -> WatermarkStyle.FRAME
+            else -> WatermarkStyle.POLAROID
         }
         val pos = when (binding.spPosition.selectedItemPosition) {
             1 -> WatermarkPos.BL

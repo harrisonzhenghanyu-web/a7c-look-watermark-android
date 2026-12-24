@@ -58,11 +58,11 @@ data class PhotoItem(
     var status: String = "未匹配"
 )
 
-enum class WatermarkStyle { NONE, PILL, FRAME, MINIMAL }
+enum class WatermarkStyle { NONE, POLAROID, CENTERED, FRAME, PILL, MINIMAL }
 enum class WatermarkPos { BR, BL, TR, TL }
 
 data class WatermarkConfig(
-    val style: WatermarkStyle = WatermarkStyle.FRAME,
+    val style: WatermarkStyle = WatermarkStyle.POLAROID,
     val position: WatermarkPos = WatermarkPos.BR,
     val lightTheme: Boolean = true,
     val scale: Float = 1.0f,

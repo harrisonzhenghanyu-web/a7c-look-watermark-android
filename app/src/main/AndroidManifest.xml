@@ -26,5 +26,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".LutManagerActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".LutPackActivity"
+            android:exported="false" />
+
     </application>
 </manifest>
