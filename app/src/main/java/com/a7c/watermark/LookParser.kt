@@ -131,7 +131,14 @@ object LookParser {
                 val exif = ExifInterface(ins)
                 orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
                 camera = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim().orEmpty()
-                artistRaw = exif.getAttribute(ExifInterface.TAG_ARTIST)?.trim().orEmpty()
+                // AndroidX ExifInterface.getAttribute(TAG_ARTIST) 会把 UTF-8 中文字节替换成 '?'，
+                // 必须用 getAttributeBytes 读取原始字节再按 UTF-8 解码！
+                val artistBytes = exif.getAttributeBytes(ExifInterface.TAG_ARTIST)
+                artistRaw = if (artistBytes != null && artistBytes.isNotEmpty()) {
+                    String(artistBytes, Charsets.UTF_8).trimEnd('\u0000').trim()
+                } else {
+                    exif.getAttribute(ExifInterface.TAG_ARTIST)?.trim().orEmpty()
+                }
                 captureTime = parseTimestamp(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
                     ?: parseTimestamp(exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED))
                     ?: parseTimestamp(exif.getAttribute(ExifInterface.TAG_DATETIME))
