@@ -187,6 +187,26 @@ object LookParser {
         }
         if (ans < 0) return null to "未匹配"
         val ev = events[ans]
-        return if (ev.isOff) ev to "原片" else ev to "已匹配"
+        if (ev.isOff) {
+            // LookPicker v2.3.1 仅在「收起面板」时写入 APPLY：
+            // 若照片落在同一次 BOOT(Stock) 与紧随其后的 APPLY 之间（10 分钟内），自动归入该滤镜。
+            if (ev.event.equals("BOOT", ignoreCase = true)) {
+                for (i in ans + 1 until events.size) {
+                    val nxt = events[i]
+                    if (nxt.event.equals("BOOT", ignoreCase = true) || nxt.event.equals("OFF", ignoreCase = true)) {
+                        break
+                    }
+                    if (nxt.event.equals("APPLY", ignoreCase = true) && nxt.ts != null) {
+                        val diffSec = java.time.Duration.between(target, nxt.ts).seconds
+                        if (diffSec in 0..600) {
+                            return nxt to "已匹配"
+                        }
+                        break
+                    }
+                }
+            }
+            return ev to "原片"
+        }
+        return ev to "已匹配"
     }
 }
