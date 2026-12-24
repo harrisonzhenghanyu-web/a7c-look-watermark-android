@@ -44,7 +44,8 @@ data class PhotoMeta(
     val aperture: String = "",
     val shutter: String = "",
     val iso: String = "",
-    val orientation: Int = 1
+    val orientation: Int = 1,
+    val artistRaw: String = ""
 ) {
     fun exifLine(): String = listOf(camera, focalLength, aperture, shutter, iso)
         .filter { it.isNotBlank() }

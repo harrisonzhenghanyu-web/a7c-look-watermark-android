@@ -124,12 +124,14 @@ object LookParser {
         var shutter = ""
         var iso = ""
         var orientation = ExifInterface.ORIENTATION_NORMAL
+        var artistRaw = ""
 
         try {
             resolver.openInputStream(file.uri)?.use { ins ->
                 val exif = ExifInterface(ins)
                 orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
                 camera = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim().orEmpty()
+                artistRaw = exif.getAttribute(ExifInterface.TAG_ARTIST)?.trim().orEmpty()
                 captureTime = parseTimestamp(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
                     ?: parseTimestamp(exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED))
                     ?: parseTimestamp(exif.getAttribute(ExifInterface.TAG_DATETIME))
@@ -165,10 +167,42 @@ object LookParser {
                 .withNano(0)
         }
 
-        return PhotoMeta(file.uri, name, captureTime, camera, focal, aperture, shutter, iso, orientation)
+        return PhotoMeta(file.uri, name, captureTime, camera, focal, aperture, shutter, iso, orientation, artistRaw)
+    }
+
+    fun parseArtistTag(raw: String, captureTime: LocalDateTime?): Pair<LookEvent, String>? {
+        val s = raw.trim()
+        if (!s.startsWith("A7C|")) return null
+        val parts = s.split('|')
+        if (parts.size < 2) return null
+        if (parts[1].equals("OFF", ignoreCase = true) || parts[1].equals("STOCK", ignoreCase = true)) {
+            return LookEvent(captureTime, "", "OFF", "", 0, "Stock", 0) to "原片"
+        }
+        if (parts.size < 4) return null
+        var pk = parts[1].trim()
+        pk = when {
+            pk.equals("builtin", ignoreCase = true) -> "内置默认包"
+            pk.lowercase().endsWith(".bin") -> pk.dropLast(4)
+            else -> pk
+        }
+        val slot = parts[2].trim().toIntOrNull() ?: 0
+        val look = parts[3].trim()
+        val strength = parts.getOrNull(4)?.trim()?.toIntOrNull() ?: 100
+        var c = 0; var h = 0; var sh = 0; var f = 0; var sat = 0
+        parts.getOrNull(5)?.split(',')?.let { tw ->
+            if (tw.size >= 5) {
+                c = tw[0].trim().toIntOrNull() ?: 0
+                h = tw[1].trim().toIntOrNull() ?: 0
+                sh = tw[2].trim().toIntOrNull() ?: 0
+                f = tw[3].trim().toIntOrNull() ?: 0
+                sat = tw[4].trim().toIntOrNull() ?: 0
+            }
+        }
+        return LookEvent(captureTime, "", "EXIF", pk, slot, look, strength, c, h, sh, f, sat) to "EXIF直读"
     }
 
     fun matchPhoto(meta: PhotoMeta, events: List<LookEvent>, offsetSeconds: Long = 0L): Pair<LookEvent?, String> {
+        parseArtistTag(meta.artistRaw, meta.captureTime)?.let { return it }
         val cap = meta.captureTime ?: return null to "未匹配"
         if (events.isEmpty()) return null to "未匹配"
         val target = cap.plusSeconds(offsetSeconds)
