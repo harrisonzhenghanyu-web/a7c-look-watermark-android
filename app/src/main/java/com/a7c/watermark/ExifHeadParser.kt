@@ -29,6 +29,7 @@ object ExifHeadParser {
         var iso = ""
         var orientation = ExifInterface.ORIENTATION_NORMAL
         var artistRaw = ""
+        var exifThumbBytes: ByteArray? = null
 
         try {
             val exif = ExifInterface(ByteArrayInputStream(headBytes))
@@ -55,11 +56,21 @@ object ExifHeadParser {
             val isoStr = exif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
                 ?: exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS)
             if (!isoStr.isNullOrBlank()) iso = "ISO ${isoStr.trim()}"
+            exifThumbBytes = try {
+                exif.thumbnailBytes
+            } catch (_: Exception) {
+                null
+            }
         } catch (_: Exception) {
         }
 
-        // Extract embedded JPEG thumbnail (FFD8 .. FFD9 after offset 2)
-        val savedThumb = extractEmbeddedThumb(headBytes, orientation, thumbOut)
+        // 1) Prefer Android ExifInterface's official IFD1 thumbnail bytes
+        var savedThumb: File? = exifThumbBytes?.let { saveThumbBytes(it, orientation, thumbOut) }
+        // 2) Fallback: scan for 3-byte JPEG SOI marker (FF D8 FF .. FF D9)
+        if (savedThumb == null) {
+            savedThumb = extractEmbeddedThumb(headBytes, orientation, thumbOut)
+        }
+
         val meta = PhotoMeta(
             uri = Uri.EMPTY,
             filename = fileName,
@@ -76,25 +87,9 @@ object ExifHeadParser {
         return HeadInfo(meta, ev, st, savedThumb)
     }
 
-    private fun extractEmbeddedThumb(buf: ByteArray, orientation: Int, outFile: File): File? {
-        var soi = -1
-        for (i in 2 until buf.size - 1) {
-            if ((buf[i].toInt() and 0xFF) == 0xFF && (buf[i + 1].toInt() and 0xFF) == 0xD8) {
-                soi = i
-                break
-            }
-        }
-        if (soi < 0) return null
-        var eoi = -1
-        for (i in soi + 2 until buf.size - 1) {
-            if ((buf[i].toInt() and 0xFF) == 0xFF && (buf[i + 1].toInt() and 0xFF) == 0xD9) {
-                eoi = i + 2
-                break
-            }
-        }
-        if (eoi <= soi + 64) return null
+    fun saveThumbBytes(jpegBytes: ByteArray, orientation: Int, outFile: File): File? {
         return try {
-            val rawBmp = BitmapFactory.decodeByteArray(buf, soi, eoi - soi) ?: return null
+            val rawBmp = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size) ?: return null
             val rotated = rotateBitmap(rawBmp, orientation)
             if (rotated !== rawBmp) rawBmp.recycle()
             outFile.parentFile?.mkdirs()
@@ -108,7 +103,7 @@ object ExifHeadParser {
         }
     }
 
-    private fun rotateBitmap(bmp: Bitmap, orientation: Int): Bitmap {
+    fun rotateBitmap(bmp: Bitmap, orientation: Int): Bitmap {
         val m = Matrix()
         when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
@@ -123,5 +118,35 @@ object ExifHeadParser {
         } catch (_: Exception) {
             bmp
         }
+    }
+
+    private fun extractEmbeddedThumb(buf: ByteArray, orientation: Int, outFile: File): File? {
+        var pos = 2
+        while (pos < buf.size - 3) {
+            var soi = -1
+            for (i in pos until buf.size - 2) {
+                if ((buf[i].toInt() and 0xFF) == 0xFF &&
+                    (buf[i + 1].toInt() and 0xFF) == 0xD8 &&
+                    (buf[i + 2].toInt() and 0xFF) == 0xFF
+                ) {
+                    soi = i
+                    break
+                }
+            }
+            if (soi < 0) return null
+            var eoi = -1
+            for (i in soi + 3 until buf.size - 1) {
+                if ((buf[i].toInt() and 0xFF) == 0xFF && (buf[i + 1].toInt() and 0xFF) == 0xD9) {
+                    eoi = i + 2
+                    break
+                }
+            }
+            if (eoi > soi + 256) {
+                val saved = saveThumbBytes(buf.copyOfRange(soi, eoi), orientation, outFile)
+                if (saved != null) return saved
+            }
+            pos = soi + 3
+        }
+        return null
     }
 }

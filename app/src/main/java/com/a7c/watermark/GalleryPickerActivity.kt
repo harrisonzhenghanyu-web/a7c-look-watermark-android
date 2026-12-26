@@ -285,26 +285,30 @@ class GalleryPickerActivity : AppCompatActivity() {
     private fun startLazyHeadLoader(host: String) {
         headJob?.cancel()
         val snapshot = allEntries.toList()
+        var reportedErr = false
         headJob = lifecycleScope.launch(Dispatchers.IO) {
             for (entry in snapshot) {
                 if (!isActive) break
                 if (entry.meta != null && entry.thumbFile?.exists() == true) continue
                 try {
+                    var lastErr: String? = null
                     val headBytes = if (entry.isWifi) {
                         val encName = URLEncoder.encode(entry.name, "UTF-8")
                         val encDir = URLEncoder.encode(entry.wifiDir, "UTF-8")
                         val conn = (URL("$host/api/head?name=$encName&dir=$encDir").openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 3000
-                            readTimeout = 5000
+                            connectTimeout = 4000
+                            readTimeout = 8000
                         }
-                        if (conn.responseCode == 200) {
+                        val code = conn.responseCode
+                        if (code == 200) {
                             conn.inputStream.use { it.readBytes() }.also { conn.disconnect() }
                         } else {
+                            lastErr = "HTTP $code"
                             conn.disconnect()
                             null
                         }
                     } else {
-                        entry.sdUri?.let { readFirstBytes(it, 65536) }
+                        entry.sdUri?.let { readFirstBytes(it, 98304) }
                     }
                     if (headBytes != null && headBytes.isNotEmpty()) {
                         val outFile = if (entry.isWifi) {
@@ -324,14 +328,46 @@ class GalleryPickerActivity : AppCompatActivity() {
                         entry.meta = fixedMeta
                         entry.lookEvent = ev
                         entry.status = st
-                        if (info.thumbFile != null) entry.thumbFile = info.thumbFile
+                        if (info.thumbFile != null) {
+                            entry.thumbFile = info.thumbFile
+                        } else if (!entry.isWifi && entry.sdUri != null) {
+                            // Reliable SD fallback: decode downsampled bitmap directly
+                            try {
+                                val opts = BitmapFactory.Options().apply { inSampleSize = 16 }
+                                contentResolver.openInputStream(entry.sdUri)?.use { ins ->
+                                    val bmp = BitmapFactory.decodeStream(ins, null, opts)
+                                    if (bmp != null) {
+                                        val rot = ExifHeadParser.rotateBitmap(bmp, fixedMeta.orientation)
+                                        if (rot !== bmp) bmp.recycle()
+                                        outFile.parentFile?.mkdirs()
+                                        FileOutputStream(outFile).use { fos ->
+                                            rot.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, fos)
+                                        }
+                                        rot.recycle()
+                                        entry.thumbFile = outFile
+                                    }
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
                         withContext(Dispatchers.Main) {
                             val pos = shownEntries.indexOf(entry)
                             if (pos >= 0) adapter.notifyItemChanged(pos)
                             updateFilterSummary()
                         }
+                    } else if (lastErr != null && !reportedErr) {
+                        reportedErr = true
+                        withContext(Dispatchers.Main) {
+                            binding.tvHint.text = "缩略图接口异常（$lastErr）· 长按查看原图与滤镜信息"
+                        }
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    if (!reportedErr && entry.isWifi) {
+                        reportedErr = true
+                        withContext(Dispatchers.Main) {
+                            binding.tvHint.text = "缩略图加载异常：${e.message}"
+                        }
+                    }
                 }
             }
         }
