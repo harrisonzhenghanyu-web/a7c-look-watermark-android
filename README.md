@@ -113,3 +113,16 @@ SD 卡根目录/
 - **BIONZ X 逆向研究社区（`bionz-x-research` / `zv-e10-toolkit` / `Sony-PMCA-RE`）**：提供了 SMOD v2 插件构建工具链（`pack_mod_v2`）与相机通讯研究基础，使纯内存（Zero-Flash）扩展插件成为可能。
 - **所有参与真机测试与提出反馈的 Sony α7C 玩家与网友**：感谢你们在真实拍摄场景下帮忙定位问题、打磨细节！
 
+---
+
+## 加入交流群
+
+欢迎扫码加入 **「A7C LOOK PICKER 讨论群」**，一起交流滤镜包、晒直出成片、反馈使用建议！
+
+<p align="center">
+  <img src="docs/wechat_group_qr.png" width="280" alt="A7C LOOK PICKER 讨论群微信二维码" />
+</p>
+
+> 提示：微信群二维码 7 天内有效（当前二维码有效期至 **1 月 2 日**）。若已过期，欢迎在仓库提 Issue 提醒更新。
+
+
