@@ -1,10 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.A7CLookWatermark" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">@color/accent_amber</item>
-        <item name="colorOnPrimary">#181A22</item>
-        <item name="android:windowBackground">@color/bg_dark</item>
-        <item name="android:statusBarColor">@color/bg_dark</item>
-        <item name="android:navigationBarColor">@color/bg_dark</item>
+    <style name="Theme.A7CLookWatermark" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:colorBackground">@color/bg_paper</item>
+        <item name="colorSurface">@color/surface_white</item>
+        <item name="colorPrimary">@color/ink_primary</item>
+        <item name="colorOnPrimary">@color/surface_white</item>
+        <item name="colorSecondary">@color/accent_green</item>
+        <item name="colorOnSecondary">@color/surface_white</item>
+        <item name="android:statusBarColor">@color/bg_paper</item>
+        <item name="android:navigationBarColor">@color/bg_paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="Theme.A7CWatermark.DarkViewer" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:colorBackground">#141412</item>
+        <item name="android:statusBarColor">#141412</item>
+        <item name="android:navigationBarColor">#141412</item>
     </style>
 </resources>

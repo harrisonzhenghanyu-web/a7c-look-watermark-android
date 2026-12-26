@@ -1,0 +1,75 @@
+package com.a7c.watermark
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.a7c.watermark.databinding.ActivityHomeBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+
+class HomeActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityHomeBinding
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityHomeBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        binding.cardTransfer.setOnClickListener {
+            startActivity(Intent(this, GalleryPickerActivity::class.java))
+        }
+        binding.cardWatermark.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+        binding.cardLut.setOnClickListener {
+            val i = Intent(this, LutManagerActivity::class.java)
+            AppState.getSdTreeUri(this)?.let { i.putExtra("sd_tree_uri", it.toString()) }
+            startActivity(i)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatuses()
+    }
+
+    private fun refreshStatuses() {
+        val sdUri = AppState.getSdTreeUri(this)
+        if (sdUri != null) {
+            binding.dotSd.setBackgroundResource(R.drawable.bg_dot_green)
+            binding.tvSdStatus.text = "SD 卡已授权"
+        } else {
+            binding.dotSd.setBackgroundResource(R.drawable.bg_dot_amber)
+            binding.tvSdStatus.text = "SD 卡未授权"
+        }
+
+        val host = AppState.getWifiHost(this)
+        lifecycleScope.launch {
+            val online = withContext(Dispatchers.IO) {
+                try {
+                    val conn = (URL("$host/api/status").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 1200
+                        readTimeout = 1200
+                    }
+                    val code = conn.responseCode
+                    conn.disconnect()
+                    code == 200
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            if (online) {
+                binding.dotWifi.setBackgroundResource(R.drawable.bg_dot_green)
+                binding.tvWifiStatus.text = "相机 Wi-Fi 已连接"
+            } else {
+                binding.dotWifi.setBackgroundResource(R.drawable.bg_dot_amber)
+                binding.tvWifiStatus.text = "相机 Wi-Fi 未连接"
+            }
+        }
+    }
+}

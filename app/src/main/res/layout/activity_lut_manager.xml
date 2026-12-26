@@ -2,43 +2,48 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_dark"
+    android:background="@color/bg_paper"
     android:orientation="vertical">
 
     <!-- 顶栏 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/surface_dark"
+        android:layout_height="56dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="10dp">
+        android:paddingStart="10dp"
+        android:paddingEnd="14dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBack"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:text="← 返回"
-            android:textSize="13sp" />
+            android:layout_height="40dp"
+            android:text="‹ 返回"
+            android:textColor="@color/ink_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="LUT 管理"
-            android:textColor="@color/text_primary"
-            android:textSize="17sp"
+            android:text="导入 LUT"
+            android:textColor="@color/ink_primary"
+            android:textSize="18sp"
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnNewPack"
             style="@style/Widget.Material3.Button"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_height="36dp"
+            android:backgroundTint="@color/accent_green"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
             android:text="+ 新建包"
+            android:textColor="@color/surface_white"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -46,8 +51,12 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_margin="12dp"
-        android:background="#191C24"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_card_white_16"
+        android:elevation="1dp"
         android:orientation="vertical"
         android:padding="14dp">
 
@@ -56,7 +65,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="请先选择 SD 卡根目录以读取 /ZVC/ 滤镜包"
-            android:textColor="@color/text_primary"
+            android:textColor="@color/ink_primary"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -64,10 +73,11 @@
             android:id="@+id/pbCapacity"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="8dp"
+            android:layout_height="6dp"
             android:layout_marginTop="8dp"
             android:max="12"
-            android:progress="0" />
+            android:progress="0"
+            android:progressTint="@color/accent_green" />
     </LinearLayout>
 
     <!-- 包列表 -->
@@ -75,7 +85,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:paddingHorizontal="12dp">
+        android:paddingHorizontal="16dp">
 
         <LinearLayout
             android:id="@+id/llPackList"
@@ -88,19 +98,23 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/surface_dark"
+        android:background="@color/surface_white"
+        android:elevation="4dp"
         android:orientation="horizontal"
-        android:padding="10dp">
+        android:padding="14dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnImportBin"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="0dp"
             android:layout_height="46dp"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="10dp"
             android:layout_weight="1"
+            android:backgroundTint="@color/surface_alt"
             android:text="导入 .bin 包"
-            android:textSize="14sp" />
+            android:textColor="@color/ink_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnChooseSd"
@@ -108,7 +122,10 @@
             android:layout_width="0dp"
             android:layout_height="46dp"
             android:layout_weight="1"
+            android:backgroundTint="@color/ink_primary"
             android:text="选择 SD 卡"
-            android:textSize="14sp" />
+            android:textColor="@color/surface_white"
+            android:textSize="14sp"
+            android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

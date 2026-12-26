@@ -78,7 +78,7 @@ class LutPackActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.parseColor("#191C24"))
+                setBackgroundResource(R.drawable.bg_card_white_16)
                 setPadding(22, 20, 16, 20)
                 val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 lp.bottomMargin = 14
@@ -88,8 +88,8 @@ class LutPackActivity : AppCompatActivity() {
             val tvSlot = TextView(this).apply {
                 text = "#%02d".format(idx + 1)
                 textSize = 13f
-                setTextColor(Color.parseColor("#E8A848"))
-                setBackgroundColor(Color.parseColor("#282C38"))
+                setTextColor(Color.parseColor("#68665F"))
+                setBackgroundResource(R.drawable.bg_pill_alt)
                 setPadding(14, 10, 14, 10)
             }
             row.addView(tvSlot)
@@ -97,7 +97,7 @@ class LutPackActivity : AppCompatActivity() {
             val tvName = TextView(this).apply {
                 text = lk.name
                 textSize = 15f
-                setTextColor(Color.parseColor("#F4F6FA"))
+                setTextColor(Color.parseColor("#161614"))
                 setPadding(20, 0, 8, 0)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
@@ -161,7 +161,7 @@ class LutPackActivity : AppCompatActivity() {
                 minWidth = 0
                 minimumWidth = 0
                 setPadding(14, 0, 14, 0)
-                setTextColor(Color.parseColor("#E85C56"))
+                setTextColor(Color.parseColor("#D64844"))
                 setOnClickListener {
                     if (looks.size <= 1) {
                         Toast.makeText(this@LutPackActivity, "至少需要保留 1 款滤镜；如需删除整包请返回上一页", Toast.LENGTH_SHORT).show()
@@ -182,8 +182,8 @@ class LutPackActivity : AppCompatActivity() {
                 text = "+ 从手机选择 .cube 文件添加\n（自动转为 ZVLOOK01 · 还剩 $left 个空位）"
                 gravity = Gravity.CENTER
                 textSize = 13f
-                setTextColor(Color.parseColor("#E8A848"))
-                setBackgroundColor(Color.parseColor("#1D202A"))
+                setTextColor(Color.parseColor("#11A358"))
+                setBackgroundResource(R.drawable.bg_pill_green_soft)
                 setPadding(24, 40, 24, 40)
                 setOnClickListener { pickCube.launch(arrayOf("*/*")) }
             }

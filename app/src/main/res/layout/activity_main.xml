@@ -2,88 +2,124 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_dark"
+    android:background="@color/bg_paper"
     android:orientation="vertical">
 
-    <!-- 顶部栏 -->
+    <!-- Top bar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/surface_dark"
+        android:layout_height="56dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="10dp">
+        android:paddingStart="10dp"
+        android:paddingEnd="14dp">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
 
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:text="A7C 滤镜水印"
-            android:textColor="@color/text_primary"
-            android:textSize="15sp"
+            android:layout_marginStart="2dp"
+            android:text="加水印"
+            android:textColor="@color/ink_primary"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnLutMgr"
-            style="@style/Widget.Material3.Button.TextButton"
+        <TextView
+            android:id="@+id/tvCounter"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:minWidth="0dp"
-            android:paddingHorizontal="8dp"
-            android:text="LUT管理"
-            android:textSize="12sp" />
+            android:layout_height="24dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_pill_alt"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="0 / 0"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnWifi"
-            style="@style/Widget.Material3.Button.TonalButton"
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/btnEditTag"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_height="32dp"
             android:layout_marginEnd="6dp"
-            android:minWidth="0dp"
-            android:paddingHorizontal="10dp"
-            android:text="Wi-Fi"
-            android:textSize="12sp" />
+            android:background="@drawable/bg_pill_alt"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="改标注"
+            android:textColor="@color/ink_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnOpenSd"
-            style="@style/Widget.Material3.Button"
+        <TextView
+            android:id="@+id/btnImportAlbum"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:minWidth="0dp"
-            android:paddingHorizontal="10dp"
-            android:text="SD 卡"
-            android:textSize="12sp" />
+            android:layout_height="32dp"
+            android:background="@drawable/bg_pill_white"
+            android:clickable="true"
+            android:elevation="1dp"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="相册导入"
+            android:textColor="@color/ink_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 状态摘要 -->
     <TextView
         android:id="@+id/tvStatus"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#171922"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="6dp"
-        android:text="点「Wi-Fi 传图」连相机热点，或点「打开 SD 卡」读取读卡器"
+        android:ellipsize="end"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:singleLine="true"
+        android:text="点右上角「相册导入」或从「导图」带入照片"
         android:textColor="@color/text_secondary"
-        android:textSize="12sp" />
+        android:textSize="11sp" />
 
-    <!-- 实时预览区 -->
+    <ProgressBar
+        android:id="@+id/progressBar"
+        style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:layout_marginTop="4dp"
+        android:progressTint="@color/accent_green"
+        android:visibility="gone" />
+
+    <!-- Swipeable Preview area -->
     <FrameLayout
+        android:id="@+id/previewContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="#0D0F14">
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="6dp">
 
         <ImageView
             android:id="@+id/ivPreview"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:adjustViewBounds="true"
-            android:contentDescription="预览图"
-            android:padding="8dp"
+            android:contentDescription="水印预览"
             android:scaleType="fitCenter" />
 
         <TextView
@@ -92,157 +128,169 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:gravity="center"
-            android:padding="24dp"
-            android:text="Wi-Fi 传图：相机开「发送至智能手机」\n手机连热点后点右上角「Wi-Fi 传图」\n\n或插 Type-C 读卡器点「打开 SD 卡」\n支持加水印，也支持选「无水印」原图直出"
-            android:textColor="#6B7280"
-            android:textSize="13sp" />
+            android:lineSpacingExtra="6dp"
+            android:text="尚未导入照片\n点击右上角「相册导入」选择原图\n（保留 EXIF 滤镜参数）"
+            android:textColor="@color/text_mute"
+            android:textSize="14sp" />
     </FrameLayout>
 
-    <!-- 当前照片切换与标注条 -->
-    <LinearLayout
+    <!-- Filmstrip thumbnail switcher (replaces old 上一张/下一张 buttons!) -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvFilmstrip"
+        android:layout_width="match_parent"
+        android:layout_height="62dp"
+        android:clipToPadding="false"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp" />
+
+    <!-- Style horizontal pills -->
+    <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/surface_dark"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="6dp"
-        android:paddingVertical="6dp">
+        android:scrollbars="none"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnPrev"
-            style="@style/Widget.Material3.Button.TextButton"
+        <RadioGroup
+            android:id="@+id/rgStyle"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:minWidth="48dp"
-            android:text="上一张"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/tvCurrentInfo"
-            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="middle"
-            android:gravity="center"
-            android:maxLines="2"
-            android:text="未加载照片"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:orientation="horizontal">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnEditTag"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:minWidth="56dp"
-            android:text="改标注"
-            android:textSize="12sp" />
+            <RadioButton
+                android:id="@+id/rbPolaroid"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_pill_white"
+                android:button="@null"
+                android:checked="true"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="拍立得"
+                android:textColor="@color/ink_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnNext"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:minWidth="48dp"
-            android:text="下一张"
-            android:textSize="12sp" />
-    </LinearLayout>
+            <RadioButton
+                android:id="@+id/rbCentered"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_pill_white"
+                android:button="@null"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="居中框"
+                android:textColor="@color/ink_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
-    <!-- 样式控制区 -->
+            <RadioButton
+                android:id="@+id/rbFrame"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_pill_white"
+                android:button="@null"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="相框"
+                android:textColor="@color/ink_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <RadioButton
+                android:id="@+id/rbPill"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_pill_white"
+                android:button="@null"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="角标"
+                android:textColor="@color/ink_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <RadioButton
+                android:id="@+id/rbMinimal"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_pill_white"
+                android:button="@null"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="极简"
+                android:textColor="@color/ink_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <RadioButton
+                android:id="@+id/rbNone"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:background="@drawable/bg_pill_white"
+                android:button="@null"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="无水印"
+                android:textColor="@color/ink_primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </RadioGroup>
+    </HorizontalScrollView>
+
+    <!-- Display Info card -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#181B23"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_card_white_16"
         android:orientation="vertical"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="6dp">
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp">
 
-        <!-- 样式（含 拍立得 / 居中框 / 无水印）+ 浅色主题 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <HorizontalScrollView
+            <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:scrollbars="none">
+                android:text="展示信息"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
-                <RadioGroup
-                    android:id="@+id/rgStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <RadioButton
-                        android:id="@+id/rbPolaroid"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:checked="true"
-                        android:text="拍立得"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <RadioButton
-                        android:id="@+id/rbCentered"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="4dp"
-                        android:text="居中框"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <RadioButton
-                        android:id="@+id/rbFrame"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="4dp"
-                        android:text="相框"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <RadioButton
-                        android:id="@+id/rbPill"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="4dp"
-                        android:text="角标"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <RadioButton
-                        android:id="@+id/rbMinimal"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="4dp"
-                        android:text="极简"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <RadioButton
-                        android:id="@+id/rbNone"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:layout_marginStart="4dp"
-                        android:text="无水印"
-                        android:textColor="@color/accent_amber"
-                        android:textSize="12sp" />
-                </RadioGroup>
-            </HorizontalScrollView>
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/swLightTheme"
+            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="浅色 "
-                android:textColor="@color/text_secondary"
+                android:layout_marginEnd="4dp"
+                android:text="浅底"
+                android:textColor="@color/ink_primary"
                 android:textSize="11sp" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/swLightTheme"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:checked="true" />
         </LinearLayout>
 
-        <!-- 显示项开关 -->
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -256,78 +304,77 @@
                 <CheckBox
                     android:id="@+id/cbPrefix"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:checked="true"
-                    android:text="A7C Look Picker"
-                    android:textColor="@color/text_primary"
+                    android:text="前缀"
+                    android:textColor="@color/ink_primary"
                     android:textSize="11sp" />
 
                 <CheckBox
                     android:id="@+id/cbLogo"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:checked="true"
-                    android:text="SONY Logo"
-                    android:textColor="@color/text_primary"
+                    android:text="SONY"
+                    android:textColor="@color/ink_primary"
                     android:textSize="11sp" />
 
                 <CheckBox
                     android:id="@+id/cbPack"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:checked="true"
                     android:text="滤镜包"
-                    android:textColor="@color/text_primary"
+                    android:textColor="@color/ink_primary"
                     android:textSize="11sp" />
 
                 <CheckBox
                     android:id="@+id/cbSlot"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:checked="false"
                     android:text="槽位#"
-                    android:textColor="@color/text_primary"
+                    android:textColor="@color/ink_primary"
                     android:textSize="11sp" />
 
                 <CheckBox
                     android:id="@+id/cbStrength"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:checked="true"
                     android:text="强度%"
-                    android:textColor="@color/text_primary"
+                    android:textColor="@color/ink_primary"
                     android:textSize="11sp" />
 
                 <CheckBox
                     android:id="@+id/cbTweaks"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:checked="true"
+                    android:layout_height="30dp"
+                    android:checked="false"
                     android:text="微调"
-                    android:textColor="@color/text_primary"
+                    android:textColor="@color/ink_primary"
                     android:textSize="11sp" />
 
                 <CheckBox
                     android:id="@+id/cbExif"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:checked="true"
-                    android:text="EXIF"
-                    android:textColor="@color/text_primary"
+                    android:text="参数"
+                    android:textColor="@color/ink_primary"
                     android:textSize="11sp" />
 
                 <CheckBox
                     android:id="@+id/cbTime"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:checked="false"
                     android:text="时间"
-                    android:textColor="@color/text_primary"
+                    android:textColor="@color/ink_primary"
                     android:textSize="11sp" />
             </LinearLayout>
         </HorizontalScrollView>
 
-        <!-- 位置 + 字号 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -337,67 +384,72 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="位置:"
+                android:text="位置"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <Spinner
                 android:id="@+id/spPosition"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="30dp"
                 android:layout_marginStart="4dp" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:text="字号:"
+                android:layout_marginStart="8dp"
+                android:text="字号"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <SeekBar
                 android:id="@+id/sbScale"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:max="110"
+                android:max="80"
                 android:progress="40" />
         </LinearLayout>
-
-        <ProgressBar
-            android:id="@+id/progressBar"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:visibility="gone" />
     </LinearLayout>
 
-    <!-- 底部操作按钮 -->
+    <!-- Bottom Export Buttons -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/surface_dark"
         android:orientation="horizontal"
-        android:padding="10dp">
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="16dp">
 
-        <com.google.android.material.button.MaterialButton
+        <TextView
             android:id="@+id/btnExportSingle"
-            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="0dp"
             android:layout_height="46dp"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_pill_alt"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
             android:text="导出当前张"
-            android:textSize="14sp" />
+            android:textColor="@color/ink_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButton
+        <TextView
             android:id="@+id/btnExportAll"
-            style="@style/Widget.Material3.Button"
             android:layout_width="0dp"
             android:layout_height="46dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:text="批量导出全部"
-            android:textSize="14sp" />
+            android:background="@drawable/bg_pill_amber"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="批量导出"
+            android:textColor="@color/ink_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

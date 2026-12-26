@@ -98,7 +98,7 @@ class LutManagerActivity : AppCompatActivity() {
         if (packs.isEmpty()) {
             val empty = TextView(this).apply {
                 text = "当前 /ZVC/ 下没有 .bin 滤镜包\n可点右上角「+ 新建包」或底部「导入 .bin 包」"
-                setTextColor(Color.parseColor("#8B949E"))
+                setTextColor(Color.parseColor("#68665F"))
                 gravity = Gravity.CENTER
                 setPadding(24, 96, 24, 24)
             }
@@ -110,7 +110,7 @@ class LutManagerActivity : AppCompatActivity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.parseColor("#191C24"))
+                setBackgroundResource(R.drawable.bg_card_white_16)
                 setPadding(28, 26, 24, 26)
                 val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 lp.bottomMargin = 16
@@ -120,8 +120,8 @@ class LutManagerActivity : AppCompatActivity() {
             val badge = TextView(this).apply {
                 text = "BIN"
                 textSize = 11f
-                setTextColor(Color.parseColor("#E8A848"))
-                setBackgroundColor(Color.parseColor("#3A3224"))
+                setTextColor(Color.parseColor("#11A358"))
+                setBackgroundResource(R.drawable.bg_pill_green_soft)
                 setPadding(16, 12, 16, 12)
             }
             card.addView(badge)
@@ -134,14 +134,14 @@ class LutManagerActivity : AppCompatActivity() {
             val tvName = TextView(this).apply {
                 text = file.name ?: "unknown.bin"
                 textSize = 15f
-                setTextColor(Color.parseColor("#F4F6FA"))
+                setTextColor(Color.parseColor("#161614"))
             }
             val kb = (file.length() / 1024L).coerceAtLeast(1L)
             val slotEstimate = ((file.length() - 24L).coerceAtLeast(0L) / LutBundle.REC_SIZE.toLong())
             val tvMeta = TextView(this).apply {
                 text = "$slotEstimate / 18 款  ·  $kb KB"
                 textSize = 12f
-                setTextColor(Color.parseColor("#969EAE"))
+                setTextColor(Color.parseColor("#68665F"))
             }
             infoCol.addView(tvName)
             infoCol.addView(tvMeta)
@@ -162,7 +162,7 @@ class LutManagerActivity : AppCompatActivity() {
             val btnDel = Button(this).apply {
                 text = "删"
                 textSize = 12f
-                setTextColor(Color.parseColor("#E85C56"))
+                setTextColor(Color.parseColor("#D64844"))
                 setOnClickListener {
                     AlertDialog.Builder(this@LutManagerActivity)
                         .setTitle("删除滤镜包")
