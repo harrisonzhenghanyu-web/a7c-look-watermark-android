@@ -101,3 +101,15 @@ SD 卡根目录/
 - **v3.2.1**：LUT 详情页双行大按钮、`.bin` 包与滤镜名重命名、全局触感振动反馈、预览绿框勾选与批量加水印
 - **v3.1.0**：打通 `WifiServer.mod` v0.5.1（UTF-8 中文包名解码），实现无线 LUT 管理
 - **v3.0.0**：全新 `A7C Look Picker` 暖米纸主题主页、统一 Wi-Fi / SD 缩略图导图相册、相册导入、胶片缩略图条
+
+---
+
+## 致谢（Acknowledgments）
+
+本项目的顺利落地离不开以下开源项目与社区研究者的启发与基础工作，在此由衷感谢：
+
+- **[a7c-look-picker](https://github.com/harrisonzhenghanyu-web/a7c-look-picker)**：本项目的基础前置相机端滤镜切换插件与 `ZVLOOK01` `.bin` 滤镜包格式体系。
+- **[edwardvon / a7c_lut_studio](https://github.com/edwardvon/a7c_lut_studio)**：为相机 Wi-Fi 传图与 LUT 管理工作流提供了重要思路参考。
+- **BIONZ X 逆向研究社区（`bionz-x-research` / `zv-e10-toolkit` / `Sony-PMCA-RE`）**：提供了 SMOD v2 插件构建工具链（`pack_mod_v2`）与相机通讯研究基础，使纯内存（Zero-Flash）扩展插件成为可能。
+- **所有参与真机测试与提出反馈的 Sony α7C 玩家与网友**：感谢你们在真实拍摄场景下帮忙定位问题、打磨细节！
+
