@@ -14,10 +14,14 @@ import com.a7c.watermark.databinding.ActivityLutPackBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 
 class LutPackActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityLutPackBinding
+    private var wifiMode: Boolean = false
     private var packUri: Uri? = null
     private var packName: String = "pack.bin"
     private val looks = mutableListOf<LutLookRecord>()
@@ -31,9 +35,11 @@ class LutPackActivity : AppCompatActivity() {
         binding = ActivityLutPackBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        wifiMode = intent.getBooleanExtra("wifi_mode", false)
         packUri = intent.getStringExtra("pack_uri")?.let { Uri.parse(it) }
         packName = intent.getStringExtra("pack_name") ?: "pack.bin"
         binding.tvPackTitle.text = packName
+        binding.btnSavePack.text = if (wifiMode) "保存写回相机" else "保存写回 .bin"
 
         binding.btnBack.setOnClickListener { finish() }
         binding.btnAddCube.setOnClickListener {
@@ -49,12 +55,27 @@ class LutPackActivity : AppCompatActivity() {
     }
 
     private fun loadPack() {
-        val uri = packUri ?: return
+        val host = AppState.getWifiHost(this)
         lifecycleScope.launch {
             val res = withContext(Dispatchers.IO) {
                 try {
-                    val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: return@withContext null to "无法读取 .bin 文件"
+                    val bytes = if (wifiMode) {
+                        val enc = URLEncoder.encode(packName, "UTF-8")
+                        val conn = (URL("$host/api/pack?name=$enc").openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 4000
+                            readTimeout = 10000
+                        }
+                        if (conn.responseCode != 200) {
+                            val code = conn.responseCode
+                            conn.disconnect()
+                            return@withContext null to "读取失败 HTTP $code"
+                        }
+                        conn.inputStream.use { it.readBytes() }.also { conn.disconnect() }
+                    } else {
+                        val uri = packUri ?: return@withContext null to "未指定 .bin 文件"
+                        contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: return@withContext null to "无法读取 .bin 文件"
+                    }
                     LutBundle.parseBundle(bytes) to null
                 } catch (e: Exception) {
                     null to "解析失败：${e.message}"
@@ -215,20 +236,41 @@ class LutPackActivity : AppCompatActivity() {
     }
 
     private fun savePack() {
-        val uri = packUri ?: return
         if (looks.isEmpty()) {
             Toast.makeText(this, "单包至少需要 1 款滤镜", Toast.LENGTH_SHORT).show()
             return
         }
+        val host = AppState.getWifiHost(this)
         binding.btnSavePack.isEnabled = false
         lifecycleScope.launch {
             val msg = withContext(Dispatchers.IO) {
                 try {
                     val blob = LutBundle.packBundle(looks)
-                    contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                        out.write(blob)
-                    } ?: return@withContext "无法写入文件"
-                    "保存成功！共 ${looks.size} 款滤镜（${blob.size / 1024} KB，CRC32 已校验）"
+                    if (wifiMode) {
+                        val enc = URLEncoder.encode(packName, "UTF-8")
+                        val conn = (URL("$host/api/pack?name=$enc").openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            doOutput = true
+                            connectTimeout = 5000
+                            readTimeout = 15000
+                            setFixedLengthStreamingMode(blob.size)
+                            setRequestProperty("Content-Type", "application/octet-stream")
+                        }
+                        conn.outputStream.use { it.write(blob) }
+                        val code = conn.responseCode
+                        conn.disconnect()
+                        if (code == 200) {
+                            "已无线写回相机！共 ${looks.size} 款滤镜（${blob.size / 1024} KB）"
+                        } else {
+                            "写回失败 HTTP $code（请确认相机已装 WifiServer.mod v0.5）"
+                        }
+                    } else {
+                        val uri = packUri ?: return@withContext "未指定 .bin 文件"
+                        contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                            out.write(blob)
+                        } ?: return@withContext "无法写入文件"
+                        "保存成功！共 ${looks.size} 款滤镜（${blob.size / 1024} KB，CRC32 已校验）"
+                    }
                 } catch (e: Exception) {
                     "保存失败：${e.message}"
                 }

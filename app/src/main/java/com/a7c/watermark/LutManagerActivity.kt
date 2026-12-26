@@ -5,7 +5,11 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
-import android.widget.*
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -15,13 +19,25 @@ import com.a7c.watermark.databinding.ActivityLutManagerBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+data class PackItem(
+    val name: String,
+    val sizeBytes: Long,
+    val uri: Uri? = null,
+    val doc: DocumentFile? = null
+)
 
 class LutManagerActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityLutManagerBinding
     private var sdRootUri: Uri? = null
     private var zvcDir: DocumentFile? = null
-    private val packs = mutableListOf<DocumentFile>()
+    private val packs = mutableListOf<PackItem>()
+    private var isWifiMode = true
 
     private val openSdTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -33,6 +49,7 @@ class LutManagerActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
             sdRootUri = uri
+            AppState.setSdTreeUri(this, uri)
             refreshPacks()
         }
     }
@@ -46,58 +63,135 @@ class LutManagerActivity : AppCompatActivity() {
         binding = ActivityLutManagerBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        intent.getStringExtra("sd_tree_uri")?.let { sdRootUri = Uri.parse(it) }
+        sdRootUri = intent.getStringExtra("sd_tree_uri")?.let { Uri.parse(it) } ?: AppState.getSdTreeUri(this)
 
         binding.btnBack.setOnClickListener { finish() }
-        binding.btnChooseSd.setOnClickListener { openSdTree.launch(null) }
+        binding.tabLutWifi.setOnClickListener { switchMode(true) }
+        binding.tabLutSd.setOnClickListener { switchMode(false) }
+        binding.btnChooseSd.setOnClickListener {
+            if (isWifiMode) refreshPacks() else openSdTree.launch(null)
+        }
         binding.btnNewPack.setOnClickListener { showNewPackDialog() }
         binding.btnImportBin.setOnClickListener {
-            if (zvcDir == null) {
+            if (!isWifiMode && zvcDir == null) {
                 Toast.makeText(this, "请先选择 SD 卡根目录", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             importBinPicker.launch(arrayOf("*/*"))
         }
 
-        if (sdRootUri != null) refreshPacks()
+        switchMode(true)
     }
 
     override fun onResume() {
         super.onResume()
-        if (sdRootUri != null) refreshPacks()
+        refreshPacks()
+    }
+
+    private fun switchMode(wifi: Boolean) {
+        isWifiMode = wifi
+        if (wifi) {
+            binding.tabLutWifi.setBackgroundResource(R.drawable.bg_pill_ink)
+            binding.tabLutWifi.setTextColor(getColor(R.color.surface_white))
+            binding.tabLutSd.background = null
+            binding.tabLutSd.setTextColor(getColor(R.color.text_secondary))
+            binding.btnChooseSd.text = "刷新相机"
+        } else {
+            binding.tabLutSd.setBackgroundResource(R.drawable.bg_pill_ink)
+            binding.tabLutSd.setTextColor(getColor(R.color.surface_white))
+            binding.tabLutWifi.background = null
+            binding.tabLutWifi.setTextColor(getColor(R.color.text_secondary))
+            binding.btnChooseSd.text = "选择 SD 卡"
+        }
+        refreshPacks()
     }
 
     private fun refreshPacks() {
-        val rootUri = sdRootUri ?: return
+        if (isWifiMode) {
+            refreshWifiPacks()
+        } else {
+            refreshSdPacks()
+        }
+    }
+
+    private fun refreshWifiPacks() {
+        val host = AppState.getWifiHost(this)
+        lifecycleScope.launch {
+            val (loaded, err) = withContext(Dispatchers.IO) {
+                try {
+                    val conn = (URL("$host/api/packs").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 4000
+                        readTimeout = 6000
+                    }
+                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    conn.disconnect()
+                    val arr = JSONObject(body).optJSONArray("packs")
+                    val list = mutableListOf<PackItem>()
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.getJSONObject(i)
+                            val nm = o.optString("name", "")
+                            val sz = o.optLong("size", 0L)
+                            if (nm.isNotBlank()) list += PackItem(nm, sz)
+                        }
+                    }
+                    list.sortBy { it.name.lowercase() }
+                    list to null
+                } catch (e: Exception) {
+                    emptyList<PackItem>() to (e.message ?: "连接失败")
+                }
+            }
+            packs.clear()
+            packs.addAll(loaded)
+            renderPackList(err)
+        }
+    }
+
+    private fun refreshSdPacks() {
+        val rootUri = sdRootUri
+        if (rootUri == null) {
+            packs.clear()
+            renderPackList("请先选择 SD 卡根目录")
+            return
+        }
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                val root = DocumentFile.fromTreeUri(this@LutManagerActivity, rootUri) ?: return@withContext null
+                val root = DocumentFile.fromTreeUri(this@LutManagerActivity, rootUri) ?: return@withContext emptyList<PackItem>()
                 val zvc = root.listFiles().firstOrNull {
                     it.isDirectory && it.name.equals("ZVC", ignoreCase = true)
                 } ?: root.createDirectory("ZVC")
                 zvcDir = zvc
-                val bins = zvc?.listFiles()
+                zvc?.listFiles()
                     ?.filter { it.isFile && (it.name?.endsWith(".bin", ignoreCase = true) == true) }
                     ?.sortedBy { it.name?.lowercase() }
+                    ?.map { PackItem(it.name ?: "pack.bin", it.length(), it.uri, it) }
                     .orEmpty()
-                bins
             }
             packs.clear()
-            if (loaded != null) packs.addAll(loaded)
-            renderPackList()
+            packs.addAll(loaded)
+            renderPackList(null)
         }
     }
 
-    private fun renderPackList() {
+    private fun renderPackList(errMsg: String?) {
         binding.llPackList.removeAllViews()
         val count = packs.size
         val left = (LutBundle.MAX_PACKS - count).coerceAtLeast(0)
-        binding.tvCapacity.text = "目录：/ZVC/   ·   已装 $count / ${LutBundle.MAX_PACKS} 个包（剩 $left 个空位）"
+        val srcLabel = if (isWifiMode) "Wi-Fi 相机 /ZVC/" else "SD 卡 /ZVC/"
+        binding.tvCapacity.text = if (errMsg != null) {
+            "$srcLabel  ·  $errMsg"
+        } else {
+            "$srcLabel  ·  已装 $count / ${LutBundle.MAX_PACKS} 个包（剩 $left 个空位）"
+        }
         binding.pbCapacity.progress = count.coerceAtMost(LutBundle.MAX_PACKS)
 
         if (packs.isEmpty()) {
             val empty = TextView(this).apply {
-                text = "当前 /ZVC/ 下没有 .bin 滤镜包\n可点右上角「+ 新建包」或底部「导入 .bin 包」"
+                text = if (errMsg != null && isWifiMode) {
+                    "未能连接相机 Wi-Fi\n请连接相机热点后点右下角「刷新相机」\n或切换到「SD 卡」模式"
+                } else {
+                    "当前 /ZVC/ 下没有 .bin 滤镜包\n可点右上角「+ 新建包」或底部「导入 .bin 包」"
+                }
                 setTextColor(Color.parseColor("#68665F"))
                 gravity = Gravity.CENTER
                 setPadding(24, 96, 24, 24)
@@ -106,7 +200,7 @@ class LutManagerActivity : AppCompatActivity() {
             return
         }
 
-        for (file in packs) {
+        for (item in packs) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -118,7 +212,7 @@ class LutManagerActivity : AppCompatActivity() {
             }
 
             val badge = TextView(this).apply {
-                text = "BIN"
+                text = if (isWifiMode) "WiFi" else "BIN"
                 textSize = 11f
                 setTextColor(Color.parseColor("#11A358"))
                 setBackgroundResource(R.drawable.bg_pill_green_soft)
@@ -132,12 +226,12 @@ class LutManagerActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val tvName = TextView(this).apply {
-                text = file.name ?: "unknown.bin"
+                text = item.name
                 textSize = 15f
                 setTextColor(Color.parseColor("#161614"))
             }
-            val kb = (file.length() / 1024L).coerceAtLeast(1L)
-            val slotEstimate = ((file.length() - 24L).coerceAtLeast(0L) / LutBundle.REC_SIZE.toLong())
+            val kb = (item.sizeBytes / 1024L).coerceAtLeast(1L)
+            val slotEstimate = ((item.sizeBytes - 24L).coerceAtLeast(0L) / LutBundle.REC_SIZE.toLong())
             val tvMeta = TextView(this).apply {
                 text = "$slotEstimate / 18 款  ·  $kb KB"
                 textSize = 12f
@@ -152,8 +246,9 @@ class LutManagerActivity : AppCompatActivity() {
                 textSize = 12f
                 setOnClickListener {
                     val i = Intent(this@LutManagerActivity, LutPackActivity::class.java)
-                    i.putExtra("pack_uri", file.uri.toString())
-                    i.putExtra("pack_name", file.name ?: "pack.bin")
+                    i.putExtra("wifi_mode", isWifiMode)
+                    i.putExtra("pack_name", item.name)
+                    item.uri?.let { i.putExtra("pack_uri", it.toString()) }
                     startActivity(i)
                 }
             }
@@ -166,10 +261,12 @@ class LutManagerActivity : AppCompatActivity() {
                 setOnClickListener {
                     AlertDialog.Builder(this@LutManagerActivity)
                         .setTitle("删除滤镜包")
-                        .setMessage("确定从 SD 卡删除「${file.name}」吗？")
+                        .setMessage("确定删除「${item.name}」吗？")
                         .setPositiveButton("删除") { _, _ ->
-                            file.delete()
-                            refreshPacks()
+                            if (isWifiMode) deleteWifiPack(item.name) else {
+                                item.doc?.delete()
+                                refreshPacks()
+                            }
                         }
                         .setNegativeButton("取消", null)
                         .show()
@@ -181,9 +278,52 @@ class LutManagerActivity : AppCompatActivity() {
         }
     }
 
+    private fun deleteWifiPack(name: String) {
+        val host = AppState.getWifiHost(this)
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val enc = URLEncoder.encode(name, "UTF-8")
+                    val conn = (URL("$host/api/pack?name=$enc").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "DELETE"
+                        connectTimeout = 4000
+                        readTimeout = 6000
+                    }
+                    val code = conn.responseCode
+                    conn.disconnect()
+                    code == 200
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            Toast.makeText(this@LutManagerActivity, if (ok) "已从相机删除 $name" else "删除失败（请确认相机已升级 WifiServer.mod v0.5）", Toast.LENGTH_LONG).show()
+            refreshPacks()
+        }
+    }
+
+    private suspend fun uploadWifiPack(name: String, blob: ByteArray): Pair<Boolean, String> {
+        val host = AppState.getWifiHost(this)
+        return try {
+            val enc = URLEncoder.encode(name, "UTF-8")
+            val conn = (URL("$host/api/pack?name=$enc").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 5000
+                readTimeout = 15000
+                setFixedLengthStreamingMode(blob.size)
+                setRequestProperty("Content-Type", "application/octet-stream")
+            }
+            conn.outputStream.use { it.write(blob) }
+            val code = conn.responseCode
+            conn.disconnect()
+            if (code == 200) true to "已无线推送 $name" else false to "HTTP $code（请确认相机已装 WifiServer.mod v0.5）"
+        } catch (e: Exception) {
+            false to "推送失败：${e.message}"
+        }
+    }
+
     private fun showNewPackDialog() {
-        val dir = zvcDir
-        if (dir == null) {
+        if (!isWifiMode && zvcDir == null) {
             Toast.makeText(this, "请先选择 SD 卡根目录", Toast.LENGTH_SHORT).show()
             return
         }
@@ -197,24 +337,38 @@ class LutManagerActivity : AppCompatActivity() {
             .setView(et)
             .setPositiveButton("创建") { _, _ ->
                 var nm = et.text.toString().trim()
-                if (nm.isEmpty()) nm = "新建滤镜包"
+                if (nm.isEmpty()) nm = "new_pack"
                 if (!nm.endsWith(".bin", ignoreCase = true)) nm += ".bin"
                 lifecycleScope.launch {
-                    val created = withContext(Dispatchers.IO) {
-                        val defaultLook = LutLookRecord(id = "stock-base", name = "默认中性")
-                        val blob = LutBundle.packBundle(listOf(defaultLook))
-                        val f = dir.createFile("application/octet-stream", nm) ?: return@withContext null
-                        contentResolver.openOutputStream(f.uri, "wt")?.use { it.write(blob) }
-                        f
-                    }
-                    if (created != null) {
-                        refreshPacks()
-                        val i = Intent(this@LutManagerActivity, LutPackActivity::class.java)
-                        i.putExtra("pack_uri", created.uri.toString())
-                        i.putExtra("pack_name", created.name ?: nm)
-                        startActivity(i)
+                    val defaultLook = LutLookRecord(id = "stock-base", name = "默认中性")
+                    val blob = LutBundle.packBundle(listOf(defaultLook))
+                    if (isWifiMode) {
+                        val (ok, msg) = withContext(Dispatchers.IO) { uploadWifiPack(nm, blob) }
+                        Toast.makeText(this@LutManagerActivity, msg, Toast.LENGTH_SHORT).show()
+                        if (ok) {
+                            refreshPacks()
+                            val i = Intent(this@LutManagerActivity, LutPackActivity::class.java)
+                            i.putExtra("wifi_mode", true)
+                            i.putExtra("pack_name", nm)
+                            startActivity(i)
+                        }
                     } else {
-                        Toast.makeText(this@LutManagerActivity, "创建失败，请检查 SD 卡写入权限", Toast.LENGTH_SHORT).show()
+                        val dir = zvcDir ?: return@launch
+                        val created = withContext(Dispatchers.IO) {
+                            val f = dir.createFile("application/octet-stream", nm) ?: return@withContext null
+                            contentResolver.openOutputStream(f.uri, "wt")?.use { it.write(blob) }
+                            f
+                        }
+                        if (created != null) {
+                            refreshPacks()
+                            val i = Intent(this@LutManagerActivity, LutPackActivity::class.java)
+                            i.putExtra("wifi_mode", false)
+                            i.putExtra("pack_uri", created.uri.toString())
+                            i.putExtra("pack_name", created.name ?: nm)
+                            startActivity(i)
+                        } else {
+                            Toast.makeText(this@LutManagerActivity, "创建失败，请检查 SD 卡写入权限", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             }
@@ -223,22 +377,26 @@ class LutManagerActivity : AppCompatActivity() {
     }
 
     private fun importBinFile(srcUri: Uri) {
-        val dir = zvcDir ?: return
         lifecycleScope.launch {
             val msg = withContext(Dispatchers.IO) {
                 try {
                     val bytes = contentResolver.openInputStream(srcUri)?.use { it.readBytes() }
                         ?: return@withContext "无法读取所选文件"
-                    // 严格校验 ZVLOOK01 包
                     val looks = LutBundle.parseBundle(bytes)
                     val srcDoc = DocumentFile.fromSingleUri(this@LutManagerActivity, srcUri)
                     var nm = srcDoc?.name ?: "imported.bin"
                     if (!nm.endsWith(".bin", ignoreCase = true)) nm += ".bin"
-                    dir.findFile(nm)?.delete()
-                    val dst = dir.createFile("application/octet-stream", nm)
-                        ?: return@withContext "无法在 SD 卡 /ZVC/ 创建文件"
-                    contentResolver.openOutputStream(dst.uri, "wt")?.use { it.write(bytes) }
-                    "已导入 $nm（${looks.size} 款滤镜）"
+                    if (isWifiMode) {
+                        val (ok, m) = uploadWifiPack(nm, bytes)
+                        if (ok) "$m（${looks.size} 款滤镜）" else m
+                    } else {
+                        val dir = zvcDir ?: return@withContext "未选择 SD 卡目录"
+                        dir.findFile(nm)?.delete()
+                        val dst = dir.createFile("application/octet-stream", nm)
+                            ?: return@withContext "无法在 SD 卡 /ZVC/ 创建文件"
+                        contentResolver.openOutputStream(dst.uri, "wt")?.use { it.write(bytes) }
+                        "已导入 $nm（${looks.size} 款滤镜）"
+                    }
                 } catch (e: Exception) {
                     "导入失败：${e.message}"
                 }
