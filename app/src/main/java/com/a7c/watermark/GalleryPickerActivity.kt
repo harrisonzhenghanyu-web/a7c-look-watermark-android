@@ -689,7 +689,12 @@ class GalleryPickerActivity : AppCompatActivity() {
                 Toast.makeText(this@GalleryPickerActivity, "读取原图失败", Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            val thumbMap = mutableMapOf<String, File>()
+            for (e in sel) {
+                e.thumbFile?.takeIf { it.exists() }?.let { thumbMap[e.name] = it }
+            }
             AppState.handoffPhotos = items
+            AppState.handoffThumbs = thumbMap
             startActivity(Intent(this@GalleryPickerActivity, MainActivity::class.java))
         }
     }

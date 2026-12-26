@@ -11,6 +11,7 @@ object AppState {
 
     // Transient handoff list from GalleryPickerActivity -> MainActivity
     var handoffPhotos: List<PhotoItem>? = null
+    var handoffThumbs: Map<String, java.io.File> = emptyMap()
 
     fun getSdTreeUri(ctx: Context): Uri? {
         val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SD_URI, null)

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -32,6 +33,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.a7c.watermark.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
@@ -45,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private val events = mutableListOf<LookEvent>()
     private val packCatalog = mutableMapOf<String, List<String>>()
     private val thumbCache = mutableMapOf<Uri, Bitmap>()
+    private var handoffThumbFiles: Map<String, java.io.File> = emptyMap()
+    private var previewJob: Job? = null
     private var currentIndex = -1
     private var cachedPreviewSrc: Bitmap? = null
     private var cachedPreviewUri: Uri? = null
@@ -64,7 +68,9 @@ class MainActivity : AppCompatActivity() {
         setupControls()
 
         val handoff = AppState.handoffPhotos
+        handoffThumbFiles = AppState.handoffThumbs
         AppState.handoffPhotos = null
+        AppState.handoffThumbs = emptyMap()
         if (!handoff.isNullOrEmpty()) {
             items.clear()
             items.addAll(handoff)
@@ -287,20 +293,28 @@ class MainActivity : AppCompatActivity() {
         } ?: "未匹配"
         binding.tvStatus.text = "${item.meta.filename}  ·  ${item.status}  ·  $label"
 
-        lifecycleScope.launch {
+        previewJob?.cancel()
+        previewJob = lifecycleScope.launch {
             val preview = withContext(Dispatchers.IO) {
-                val src = if (reuseSource && cachedPreviewUri == item.meta.uri && cachedPreviewSrc != null) {
-                    cachedPreviewSrc!!
-                } else {
-                    val bmp = WatermarkRenderer.decodeOrientedBitmap(contentResolver, item.meta, maxSide = 1440)
-                    cachedPreviewSrc?.recycle()
-                    cachedPreviewSrc = bmp
-                    cachedPreviewUri = item.meta.uri
-                    bmp
+                try {
+                    val src = if (reuseSource && cachedPreviewUri == item.meta.uri && cachedPreviewSrc != null && !cachedPreviewSrc!!.isRecycled) {
+                        cachedPreviewSrc!!
+                    } else {
+                        val bmp = WatermarkRenderer.decodeOrientedBitmap(contentResolver, item.meta, maxSide = 1280)
+                        cachedPreviewSrc = bmp
+                        cachedPreviewUri = item.meta.uri
+                        bmp
+                    }
+                    WatermarkRenderer.render(this@MainActivity, src, item.entry, item.meta, cfg)
+                } catch (_: Throwable) {
+                    null
                 }
-                WatermarkRenderer.render(this@MainActivity, src, item.entry, item.meta, cfg)
             }
-            binding.ivPreview.setImageBitmap(preview)
+            if (preview != null) {
+                binding.ivPreview.setImageBitmap(preview)
+            } else {
+                binding.tvStatus.text = "预览解码失败，可尝试直接导出"
+            }
         }
     }
 
@@ -476,11 +490,16 @@ class MainActivity : AppCompatActivity() {
             } else {
                 h.iv.setImageDrawable(null)
                 val uri = item.meta.uri
+                val preThumb = handoffThumbFiles[item.meta.filename]
                 lifecycleScope.launch {
                     val bmp = withContext(Dispatchers.IO) {
                         try {
-                            WatermarkRenderer.decodeOrientedBitmap(contentResolver, item.meta, maxSide = 160)
-                        } catch (_: Exception) {
+                            if (preThumb != null && preThumb.exists()) {
+                                BitmapFactory.decodeFile(preThumb.absolutePath)
+                            } else {
+                                WatermarkRenderer.decodeOrientedBitmap(contentResolver, item.meta, maxSide = 140)
+                            }
+                        } catch (_: Throwable) {
                             null
                         }
                     }
