@@ -263,12 +263,28 @@ class LutManagerActivity : AppCompatActivity() {
             }
             card.setOnClickListener { openPack() }
 
+            val btnRename = TextView(this).apply {
+                text = "改名"
+                textSize = 12f
+                setTextColor(Color.parseColor("#161614"))
+                setBackgroundResource(R.drawable.bg_pill_alt)
+                setPadding(22, 14, 22, 14)
+                val rlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                rlp.rightMargin = 10
+                layoutParams = rlp
+                setOnClickListener {
+                    Haptics.tap(this)
+                    showRenamePackDialog(item)
+                }
+            }
+            card.addView(btnRename)
+
             val btnManage = TextView(this).apply {
                 text = "管理"
                 textSize = 12f
                 setTextColor(Color.parseColor("#FFFFFF"))
                 setBackgroundResource(R.drawable.bg_pill_ink)
-                setPadding(28, 12, 28, 12)
+                setPadding(28, 14, 28, 14)
                 setOnClickListener { openPack() }
             }
             card.addView(btnManage)
@@ -278,9 +294,9 @@ class LutManagerActivity : AppCompatActivity() {
                 textSize = 12f
                 setTextColor(Color.parseColor("#D64844"))
                 setBackgroundResource(R.drawable.bg_pill_alt)
-                setPadding(22, 12, 22, 12)
+                setPadding(22, 14, 22, 14)
                 val dlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                dlp.leftMargin = 12
+                dlp.leftMargin = 10
                 layoutParams = dlp
                 setOnClickListener {
                     Haptics.tap(this)
@@ -300,6 +316,69 @@ class LutManagerActivity : AppCompatActivity() {
             card.addView(btnDel)
 
             binding.llPackList.addView(card)
+        }
+    }
+
+    private fun showRenamePackDialog(item: PackItem) {
+        val base = item.name.removeSuffix(".bin").removeSuffix(".BIN")
+        val et = EditText(this).apply {
+            setText(base)
+            setSelection(base.length)
+            setPadding(48, 32, 48, 24)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("重命名 .bin 滤镜包")
+            .setMessage("当前：${item.name}")
+            .setView(et)
+            .setPositiveButton("确定") { _, _ ->
+                var nn = et.text.toString().trim()
+                if (nn.isEmpty()) return@setPositiveButton
+                if (!nn.endsWith(".bin", ignoreCase = true)) nn += ".bin"
+                if (nn == item.name) return@setPositiveButton
+                renamePack(item, nn)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun renamePack(item: PackItem, newName: String) {
+        val host = AppState.getWifiHost(this)
+        lifecycleScope.launch {
+            val (ok, msg) = withContext(Dispatchers.IO) {
+                try {
+                    if (isWifiMode) {
+                        val encOld = encName(item.name)
+                        val gc = (URL("$host/api/pack?name=$encOld").openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 4000
+                            readTimeout = 10000
+                        }
+                        if (gc.responseCode != 200) {
+                            val code = gc.responseCode
+                            gc.disconnect()
+                            return@withContext false to "读取原包失败 HTTP $code"
+                        }
+                        val bytes = gc.inputStream.use { it.readBytes() }
+                        gc.disconnect()
+                        val (upOk, upMsg) = uploadWifiPack(newName, bytes)
+                        if (!upOk) return@withContext false to upMsg
+                        val dc = (URL("$host/api/pack?name=$encOld").openConnection() as HttpURLConnection).apply {
+                            requestMethod = "DELETE"
+                            connectTimeout = 4000
+                            readTimeout = 6000
+                        }
+                        val dcode = dc.responseCode
+                        dc.disconnect()
+                        if (dcode == 200) true to "已重命名为 $newName" else true to "已创建 $newName，请手动删除旧包 ${item.name}"
+                    } else {
+                        val renamed = item.doc?.renameTo(newName) == true
+                        if (renamed) true to "已重命名为 $newName" else false to "重命名失败，请检查 SD 卡权限"
+                    }
+                } catch (e: Exception) {
+                    false to "重命名失败：${e.message}"
+                }
+            }
+            Toast.makeText(this@LutManagerActivity, msg, Toast.LENGTH_LONG).show()
+            if (ok) refreshPacks()
         }
     }
 

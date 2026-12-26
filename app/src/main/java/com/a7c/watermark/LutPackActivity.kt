@@ -4,7 +4,10 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
-import android.widget.*
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -41,6 +44,10 @@ class LutPackActivity : AppCompatActivity() {
         binding.tvPackTitle.text = packName
         binding.btnSavePack.text = if (wifiMode) "保存写回相机" else "保存写回 .bin"
 
+        binding.tvPackTitle.setOnClickListener {
+            Haptics.tap(it)
+            showRenameCurrentPackDialog()
+        }
         binding.btnBack.setOnClickListener { Haptics.tap(it); finish() }
         binding.btnAddCube.setOnClickListener {
             Haptics.tap(it)
@@ -55,13 +62,77 @@ class LutPackActivity : AppCompatActivity() {
         loadPack()
     }
 
+    private fun encName(name: String): String = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+
+    private fun showRenameCurrentPackDialog() {
+        val base = packName.removeSuffix(".bin").removeSuffix(".BIN")
+        val et = EditText(this).apply {
+            setText(base)
+            setSelection(base.length)
+            setPadding(48, 32, 48, 24)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("重命名 .bin 滤镜包")
+            .setView(et)
+            .setPositiveButton("确定") { _, _ ->
+                var nn = et.text.toString().trim()
+                if (nn.isEmpty()) return@setPositiveButton
+                if (!nn.endsWith(".bin", ignoreCase = true)) nn += ".bin"
+                if (nn == packName) return@setPositiveButton
+                val oldName = packName
+                val host = AppState.getWifiHost(this)
+                lifecycleScope.launch {
+                    val (ok, msg) = withContext(Dispatchers.IO) {
+                        try {
+                            if (wifiMode) {
+                                val blob = LutBundle.packBundle(looks)
+                                val uc = (URL("$host/api/pack?name=${encName(nn)}").openConnection() as HttpURLConnection).apply {
+                                    requestMethod = "POST"
+                                    doOutput = true
+                                    connectTimeout = 5000
+                                    readTimeout = 15000
+                                    setFixedLengthStreamingMode(blob.size)
+                                    setRequestProperty("Content-Type", "application/octet-stream")
+                                }
+                                uc.outputStream.use { it.write(blob) }
+                                val code = uc.responseCode
+                                uc.disconnect()
+                                if (code != 200) return@withContext false to "写入新包失败 HTTP $code"
+                                val dc = (URL("$host/api/pack?name=${encName(oldName)}").openConnection() as HttpURLConnection).apply {
+                                    requestMethod = "DELETE"
+                                    connectTimeout = 4000
+                                    readTimeout = 6000
+                                }
+                                dc.responseCode
+                                dc.disconnect()
+                                true to "已重命名为 $nn"
+                            } else {
+                                val uri = packUri ?: return@withContext false to "未指定文件"
+                                val doc = DocumentFile.fromSingleUri(this@LutPackActivity, uri)
+                                if (doc?.renameTo(nn) == true) true to "已重命名为 $nn" else false to "重命名失败"
+                            }
+                        } catch (e: Exception) {
+                            false to "重命名失败：${e.message}"
+                        }
+                    }
+                    if (ok) {
+                        packName = nn
+                        binding.tvPackTitle.text = nn
+                    }
+                    Toast.makeText(this@LutPackActivity, msg, Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun loadPack() {
         val host = AppState.getWifiHost(this)
         lifecycleScope.launch {
             val res = withContext(Dispatchers.IO) {
                 try {
                     val bytes = if (wifiMode) {
-                        val enc = URLEncoder.encode(packName, "UTF-8").replace("+", "%20")
+                        val enc = encName(packName)
                         val conn = (URL("$host/api/pack?name=$enc").openConnection() as HttpURLConnection).apply {
                             connectTimeout = 4000
                             readTimeout = 10000
@@ -92,110 +163,121 @@ class LutPackActivity : AppCompatActivity() {
         }
     }
 
+    private fun showRenameLookDialog(lk: LutLookRecord) {
+        val et = EditText(this).apply {
+            setText(lk.name)
+            setSelection(lk.name.length)
+            setPadding(48, 32, 48, 24)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("重命名滤镜")
+            .setView(et)
+            .setPositiveButton("确定") { _, _ ->
+                val nn = et.text.toString().trim()
+                if (nn.isNotEmpty()) {
+                    lk.name = nn
+                    renderLookList()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun makeActionPill(label: String, bgRes: Int, textColor: String, enabled: Boolean = true, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(if (enabled) textColor else "#B8B4AA"))
+            setBackgroundResource(bgRes)
+            setPadding(0, 18, 0, 18)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 10
+            }
+            isEnabled = enabled
+            setOnClickListener {
+                Haptics.tap(this)
+                onClick()
+            }
+        }
+    }
+
     private fun renderLookList() {
         binding.llLookList.removeAllViews()
         binding.tvSlotCount.text = "${looks.size} / ${LutBundle.MAX_SLOTS}"
 
         for ((idx, lk) in looks.withIndex()) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+            // Spacious 2-row card so every button is big, clear, and easy to tap
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 setBackgroundResource(R.drawable.bg_card_white_16)
-                setPadding(22, 20, 16, 20)
-                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                lp.bottomMargin = 14
-                layoutParams = lp
+                setPadding(24, 22, 24, 20)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 16 }
             }
 
+            // Row 1: Slot badge + Full bold look name (tap name to rename!)
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
             val tvSlot = TextView(this).apply {
                 text = "#%02d".format(idx + 1)
-                textSize = 13f
+                textSize = 12f
                 setTextColor(Color.parseColor("#68665F"))
                 setBackgroundResource(R.drawable.bg_pill_alt)
-                setPadding(14, 10, 14, 10)
+                setPadding(16, 8, 16, 8)
             }
-            row.addView(tvSlot)
+            topRow.addView(tvSlot)
 
             val tvName = TextView(this).apply {
                 text = lk.name
-                textSize = 15f
+                textSize = 17f
                 setTextColor(Color.parseColor("#161614"))
-                setPadding(20, 0, 8, 0)
+                setPadding(20, 4, 8, 4)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            row.addView(tvName)
-
-            val btnUp = Button(this).apply {
-                text = "↑"
-                textSize = 12f
-                minWidth = 0
-                minimumWidth = 0
-                setPadding(14, 0, 14, 0)
-                isEnabled = idx > 0
                 setOnClickListener {
-                    val tmp = looks[idx - 1]; looks[idx - 1] = looks[idx]; looks[idx] = tmp
-                    renderLookList()
+                    Haptics.tap(this)
+                    showRenameLookDialog(lk)
                 }
             }
-            row.addView(btnUp)
+            topRow.addView(tvName)
+            card.addView(topRow)
 
-            val btnDown = Button(this).apply {
-                text = "↓"
-                textSize = 12f
-                minWidth = 0
-                minimumWidth = 0
-                setPadding(14, 0, 14, 0)
-                isEnabled = idx < looks.size - 1
-                setOnClickListener {
-                    val tmp = looks[idx + 1]; looks[idx + 1] = looks[idx]; looks[idx] = tmp
-                    renderLookList()
-                }
+            // Row 2: 4 spacious action pills
+            val btnRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = 18 }
             }
-            row.addView(btnDown)
-
-            val btnRename = Button(this).apply {
-                text = "改名"
-                textSize = 11f
-                minWidth = 0
-                minimumWidth = 0
-                setPadding(14, 0, 14, 0)
-                setOnClickListener {
-                    val et = EditText(this@LutPackActivity).apply { setText(lk.name) }
-                    AlertDialog.Builder(this@LutPackActivity)
-                        .setTitle("重命名滤镜")
-                        .setView(et)
-                        .setPositiveButton("确定") { _, _ ->
-                            val nn = et.text.toString().trim()
-                            if (nn.isNotEmpty()) {
-                                lk.name = nn
-                                renderLookList()
-                            }
-                        }
-                        .setNegativeButton("取消", null)
-                        .show()
+            btnRow.addView(makeActionPill("↑ 上移", R.drawable.bg_pill_alt, "#161614", idx > 0) {
+                val tmp = looks[idx - 1]; looks[idx - 1] = looks[idx]; looks[idx] = tmp
+                renderLookList()
+            })
+            btnRow.addView(makeActionPill("↓ 下移", R.drawable.bg_pill_alt, "#161614", idx < looks.size - 1) {
+                val tmp = looks[idx + 1]; looks[idx + 1] = looks[idx]; looks[idx] = tmp
+                renderLookList()
+            })
+            btnRow.addView(makeActionPill("改名", R.drawable.bg_pill_green_soft, "#11A358", true) {
+                showRenameLookDialog(lk)
+            })
+            val delPill = makeActionPill("删除", R.drawable.bg_pill_alt, "#D64844", true) {
+                if (looks.size <= 1) {
+                    Toast.makeText(this@LutPackActivity, "至少保留 1 款滤镜；删除整包请返回上一页", Toast.LENGTH_SHORT).show()
+                    return@makeActionPill
                 }
+                looks.removeAt(idx)
+                renderLookList()
             }
-            row.addView(btnRename)
+            (delPill.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+            btnRow.addView(delPill)
 
-            val btnDel = Button(this).apply {
-                text = "删"
-                textSize = 11f
-                minWidth = 0
-                minimumWidth = 0
-                setPadding(14, 0, 14, 0)
-                setTextColor(Color.parseColor("#D64844"))
-                setOnClickListener {
-                    if (looks.size <= 1) {
-                        Toast.makeText(this@LutPackActivity, "至少需要保留 1 款滤镜；如需删除整包请返回上一页", Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
-                    looks.removeAt(idx)
-                    renderLookList()
-                }
-            }
-            row.addView(btnDel)
-
-            binding.llLookList.addView(row)
+            card.addView(btnRow)
+            binding.llLookList.addView(card)
         }
 
         val left = LutBundle.MAX_SLOTS - looks.size
@@ -207,7 +289,10 @@ class LutPackActivity : AppCompatActivity() {
                 setTextColor(Color.parseColor("#11A358"))
                 setBackgroundResource(R.drawable.bg_pill_green_soft)
                 setPadding(24, 40, 24, 40)
-                setOnClickListener { pickCube.launch(arrayOf("*/*")) }
+                setOnClickListener {
+                    Haptics.tap(this)
+                    pickCube.launch(arrayOf("*/*"))
+                }
             }
             binding.llLookList.addView(addCard)
         }
@@ -229,7 +314,7 @@ class LutPackActivity : AppCompatActivity() {
             if (res.first != null) {
                 looks.add(res.first!!)
                 renderLookList()
-                Toast.makeText(this@LutPackActivity, "已添加「${res.first!!.name}」，记得点「保存写回 SD 卡」", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@LutPackActivity, "已添加「${res.first!!.name}」，记得点底部「保存」", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this@LutPackActivity, res.second ?: "转换失败", Toast.LENGTH_LONG).show()
             }
@@ -248,7 +333,7 @@ class LutPackActivity : AppCompatActivity() {
                 try {
                     val blob = LutBundle.packBundle(looks)
                     if (wifiMode) {
-                        val enc = URLEncoder.encode(packName, "UTF-8").replace("+", "%20")
+                        val enc = encName(packName)
                         val conn = (URL("$host/api/pack?name=$enc").openConnection() as HttpURLConnection).apply {
                             requestMethod = "POST"
                             doOutput = true
@@ -263,7 +348,7 @@ class LutPackActivity : AppCompatActivity() {
                         if (code == 200) {
                             "已无线写回相机！共 ${looks.size} 款滤镜（${blob.size / 1024} KB）"
                         } else {
-                            "写回失败 HTTP $code（请确认相机已装 WifiServer.mod v0.5）"
+                            "写回失败 HTTP $code"
                         }
                     } else {
                         val uri = packUri ?: return@withContext "未指定 .bin 文件"
