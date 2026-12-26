@@ -104,25 +104,27 @@ class GalleryPickerActivity : AppCompatActivity() {
         binding.rvPhotos.layoutManager = GridLayoutManager(this, 3)
         binding.rvPhotos.adapter = adapter
 
-        binding.btnBack.setOnClickListener { finish() }
-        binding.tabWifi.setOnClickListener { switchMode(true) }
-        binding.tabSd.setOnClickListener { switchMode(false) }
-        binding.btnRefresh.setOnClickListener { reloadCurrent() }
-        binding.btnEmptyAction.setOnClickListener { reloadCurrent() }
-        binding.btnFilterDropdown.setOnClickListener { showFilterSheet() }
+        binding.btnBack.setOnClickListener { Haptics.tap(it); finish() }
+        binding.tabWifi.setOnClickListener { Haptics.tap(it); switchMode(true) }
+        binding.tabSd.setOnClickListener { Haptics.tap(it); switchMode(false) }
+        binding.btnRefresh.setOnClickListener { Haptics.tap(it); reloadCurrent() }
+        binding.btnEmptyAction.setOnClickListener { Haptics.tap(it); reloadCurrent() }
+        binding.btnFilterDropdown.setOnClickListener { Haptics.tap(it); showFilterSheet() }
 
         binding.btnSelectAll.setOnClickListener {
-            shownEntries.forEach { it.selected = true }
+            Haptics.tap(it)
+            shownEntries.forEach { e -> e.selected = true }
             adapter.notifyDataSetChanged()
             updateBottomBar()
         }
         binding.btnInvertSelect.setOnClickListener {
-            shownEntries.forEach { it.selected = !it.selected }
+            Haptics.tap(it)
+            shownEntries.forEach { e -> e.selected = !e.selected }
             adapter.notifyDataSetChanged()
             updateBottomBar()
         }
-        binding.btnSaveRaw.setOnClickListener { saveSelectedOriginals() }
-        binding.btnGoWatermark.setOnClickListener { sendSelectedToWatermark() }
+        binding.btnSaveRaw.setOnClickListener { Haptics.confirm(it); saveSelectedOriginals() }
+        binding.btnGoWatermark.setOnClickListener { Haptics.confirm(it); sendSelectedToWatermark() }
 
         switchMode(true)
     }
@@ -516,6 +518,7 @@ class GalleryPickerActivity : AppCompatActivity() {
         val tvTitle = dlg.findViewById<TextView>(R.id.tvPrevTitle)
         val tvBadge = dlg.findViewById<TextView>(R.id.tvPrevSelectBadge)
         val ivPhoto = dlg.findViewById<ImageView>(R.id.ivPrevPhoto)
+        val vBorder = dlg.findViewById<View>(R.id.vPrevBorder)
         val tvSource = dlg.findViewById<TextView>(R.id.tvPrevSource)
         val tvLook = dlg.findViewById<TextView>(R.id.tvPrevLook)
         val tvSub = dlg.findViewById<TextView>(R.id.tvPrevSub)
@@ -531,9 +534,22 @@ class GalleryPickerActivity : AppCompatActivity() {
             tvBadge.setBackgroundResource(if (entry.selected) R.drawable.bg_pill_green else R.drawable.bg_pill_alt)
             tvBadge.setTextColor(getColor(if (entry.selected) R.color.surface_white else R.color.ink_primary))
             btnToggle.text = if (entry.selected) "取消勾选" else "勾选"
+            if (entry.selected) {
+                vBorder.visibility = View.VISIBLE
+                vBorder.background = GradientDrawable().apply {
+                    setColor(0x00000000)
+                    cornerRadius = 18f
+                    setStroke(10, getColor(R.color.accent_green))
+                }
+            } else {
+                vBorder.visibility = View.GONE
+            }
+            val selCount = list.count { it.selected }
+            btnWm.text = if (selCount > 1) "批量加水印 ($selCount)" else "单张加水印"
         }
 
         fun toggleCurrent() {
+            Haptics.tap(ivPhoto)
             val entry = list[idx]
             entry.selected = !entry.selected
             updateSelectionUi(entry)
@@ -618,8 +634,11 @@ class GalleryPickerActivity : AppCompatActivity() {
         btnToggle.setOnClickListener { toggleCurrent() }
         btnClose.setOnClickListener { dlg.dismiss() }
         btnWm.setOnClickListener {
+            Haptics.confirm(it)
             dlg.dismiss()
-            sendEntriesToWatermark(listOf(list[idx]))
+            val selList = list.filter { e -> e.selected }
+            val targets = if (selList.size > 1) selList else listOf(list[idx])
+            sendEntriesToWatermark(targets)
         }
         dlg.setOnDismissListener { loadJob?.cancel() }
 
@@ -802,11 +821,13 @@ class GalleryPickerActivity : AppCompatActivity() {
             }
 
             h.itemView.setOnClickListener {
+                Haptics.tap(it)
                 e.selected = !e.selected
                 notifyItemChanged(position)
                 updateBottomBar()
             }
             h.itemView.setOnLongClickListener {
+                Haptics.confirm(it)
                 showPreviewDialog(e)
                 true
             }

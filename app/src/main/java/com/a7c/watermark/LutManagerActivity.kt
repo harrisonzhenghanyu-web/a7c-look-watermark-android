@@ -17,6 +17,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import com.a7c.watermark.databinding.ActivityLutManagerBinding
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -38,6 +39,8 @@ class LutManagerActivity : AppCompatActivity() {
     private var zvcDir: DocumentFile? = null
     private val packs = mutableListOf<PackItem>()
     private var isWifiMode = true
+    private var refreshJob: Job? = null
+    private var loadGen = 0
 
     private val openSdTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -65,14 +68,16 @@ class LutManagerActivity : AppCompatActivity() {
 
         sdRootUri = intent.getStringExtra("sd_tree_uri")?.let { Uri.parse(it) } ?: AppState.getSdTreeUri(this)
 
-        binding.btnBack.setOnClickListener { finish() }
-        binding.tabLutWifi.setOnClickListener { switchMode(true) }
-        binding.tabLutSd.setOnClickListener { switchMode(false) }
+        binding.btnBack.setOnClickListener { Haptics.tap(it); finish() }
+        binding.tabLutWifi.setOnClickListener { Haptics.tap(it); switchMode(true) }
+        binding.tabLutSd.setOnClickListener { Haptics.tap(it); switchMode(false) }
         binding.btnChooseSd.setOnClickListener {
+            Haptics.tap(it)
             if (isWifiMode) refreshPacks() else openSdTree.launch(null)
         }
-        binding.btnNewPack.setOnClickListener { showNewPackDialog() }
+        binding.btnNewPack.setOnClickListener { Haptics.tap(it); showNewPackDialog() }
         binding.btnImportBin.setOnClickListener {
+            Haptics.tap(it)
             if (!isWifiMode && zvcDir == null) {
                 Toast.makeText(this, "请先选择 SD 卡根目录", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
@@ -80,7 +85,8 @@ class LutManagerActivity : AppCompatActivity() {
             importBinPicker.launch(arrayOf("*/*"))
         }
 
-        switchMode(true)
+        // Default to SD mode if SD URI is already authorized and passed in, else Wi-Fi
+        switchMode(sdRootUri == null)
     }
 
     override fun onResume() {
@@ -107,21 +113,25 @@ class LutManagerActivity : AppCompatActivity() {
     }
 
     private fun refreshPacks() {
+        refreshJob?.cancel()
+        loadGen++
         if (isWifiMode) {
-            refreshWifiPacks()
+            refreshWifiPacks(loadGen)
         } else {
-            refreshSdPacks()
+            refreshSdPacks(loadGen)
         }
     }
 
-    private fun refreshWifiPacks() {
+    private fun encName(name: String): String = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+
+    private fun refreshWifiPacks(gen: Int) {
         val host = AppState.getWifiHost(this)
-        lifecycleScope.launch {
+        refreshJob = lifecycleScope.launch {
             val (loaded, err) = withContext(Dispatchers.IO) {
                 try {
                     val conn = (URL("$host/api/packs").openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 4000
-                        readTimeout = 6000
+                        connectTimeout = 3000
+                        readTimeout = 5000
                     }
                     val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     conn.disconnect()
@@ -141,20 +151,21 @@ class LutManagerActivity : AppCompatActivity() {
                     emptyList<PackItem>() to (e.message ?: "连接失败")
                 }
             }
+            if (gen != loadGen || !isWifiMode) return@launch
             packs.clear()
             packs.addAll(loaded)
             renderPackList(err)
         }
     }
 
-    private fun refreshSdPacks() {
+    private fun refreshSdPacks(gen: Int) {
         val rootUri = sdRootUri
         if (rootUri == null) {
             packs.clear()
             renderPackList("请先选择 SD 卡根目录")
             return
         }
-        lifecycleScope.launch {
+        refreshJob = lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 val root = DocumentFile.fromTreeUri(this@LutManagerActivity, rootUri) ?: return@withContext emptyList<PackItem>()
                 val zvc = root.listFiles().firstOrNull {
@@ -167,6 +178,7 @@ class LutManagerActivity : AppCompatActivity() {
                     ?.map { PackItem(it.name ?: "pack.bin", it.length(), it.uri, it) }
                     .orEmpty()
             }
+            if (gen != loadGen || isWifiMode) return@launch
             packs.clear()
             packs.addAll(loaded)
             renderPackList(null)
@@ -241,24 +253,37 @@ class LutManagerActivity : AppCompatActivity() {
             infoCol.addView(tvMeta)
             card.addView(infoCol)
 
-            val btnManage = Button(this).apply {
+            val openPack = {
+                Haptics.tap(card)
+                val i = Intent(this@LutManagerActivity, LutPackActivity::class.java)
+                i.putExtra("wifi_mode", isWifiMode)
+                i.putExtra("pack_name", item.name)
+                item.uri?.let { uri -> i.putExtra("pack_uri", uri.toString()) }
+                startActivity(i)
+            }
+            card.setOnClickListener { openPack() }
+
+            val btnManage = TextView(this).apply {
                 text = "管理"
                 textSize = 12f
-                setOnClickListener {
-                    val i = Intent(this@LutManagerActivity, LutPackActivity::class.java)
-                    i.putExtra("wifi_mode", isWifiMode)
-                    i.putExtra("pack_name", item.name)
-                    item.uri?.let { i.putExtra("pack_uri", it.toString()) }
-                    startActivity(i)
-                }
+                setTextColor(Color.parseColor("#FFFFFF"))
+                setBackgroundResource(R.drawable.bg_pill_ink)
+                setPadding(28, 12, 28, 12)
+                setOnClickListener { openPack() }
             }
             card.addView(btnManage)
 
-            val btnDel = Button(this).apply {
+            val btnDel = TextView(this).apply {
                 text = "删"
                 textSize = 12f
                 setTextColor(Color.parseColor("#D64844"))
+                setBackgroundResource(R.drawable.bg_pill_alt)
+                setPadding(22, 12, 22, 12)
+                val dlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                dlp.leftMargin = 12
+                layoutParams = dlp
                 setOnClickListener {
+                    Haptics.tap(this)
                     AlertDialog.Builder(this@LutManagerActivity)
                         .setTitle("删除滤镜包")
                         .setMessage("确定删除「${item.name}」吗？")

@@ -47,15 +47,28 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Full photo -->
-    <ImageView
-        android:id="@+id/ivPrevPhoto"
+    <!-- Full photo with selection border -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:contentDescription="原图预览"
-        android:padding="12dp"
-        android:scaleType="fitCenter" />
+        android:padding="12dp">
+
+        <ImageView
+            android:id="@+id/ivPrevPhoto"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="原图预览"
+            android:scaleType="fitCenter" />
+
+        <View
+            android:id="@+id/vPrevBorder"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <!-- Bottom cream info card -->
     <LinearLayout

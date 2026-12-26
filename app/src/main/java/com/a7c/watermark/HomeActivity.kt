@@ -21,14 +21,17 @@ class HomeActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.cardTransfer.setOnClickListener {
+            Haptics.tap(it)
             startActivity(Intent(this, GalleryPickerActivity::class.java))
         }
         binding.cardWatermark.setOnClickListener {
+            Haptics.tap(it)
             startActivity(Intent(this, MainActivity::class.java))
         }
         binding.cardLut.setOnClickListener {
+            Haptics.tap(it)
             val i = Intent(this, LutManagerActivity::class.java)
-            AppState.getSdTreeUri(this)?.let { i.putExtra("sd_tree_uri", it.toString()) }
+            AppState.getSdTreeUri(this)?.let { uri -> i.putExtra("sd_tree_uri", uri.toString()) }
             startActivity(i)
         }
     }

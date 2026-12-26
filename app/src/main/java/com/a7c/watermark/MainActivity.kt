@@ -91,13 +91,14 @@ class MainActivity : AppCompatActivity() {
         binding.rvFilmstrip.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         binding.rvFilmstrip.adapter = filmAdapter
 
-        binding.btnBack.setOnClickListener { finish() }
+        binding.btnBack.setOnClickListener { Haptics.tap(it); finish() }
         binding.btnImportAlbum.setOnClickListener {
+            Haptics.tap(it)
             importAlbumPicker.launch(arrayOf("image/jpeg", "image/jpg"))
         }
-        binding.btnEditTag.setOnClickListener { showEditDialog() }
-        binding.btnExportSingle.setOnClickListener { exportSingle() }
-        binding.btnExportAll.setOnClickListener { exportAll() }
+        binding.btnEditTag.setOnClickListener { Haptics.tap(it); showEditDialog() }
+        binding.btnExportSingle.setOnClickListener { Haptics.confirm(it); exportSingle() }
+        binding.btnExportAll.setOnClickListener { Haptics.confirm(it); exportAll() }
 
         // Swipe left / right on preview to switch photos
         val gesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -121,7 +122,8 @@ class MainActivity : AppCompatActivity() {
         binding.previewContainer.setOnTouchListener { _, event -> gesture.onTouchEvent(event) }
 
         val reRender = { renderCurrentPreview(reuseSource = true) }
-        binding.rgStyle.setOnCheckedChangeListener { _, checkedId ->
+        binding.rgStyle.setOnCheckedChangeListener { rg, checkedId ->
+            Haptics.tap(rg)
             updateStylePills(checkedId)
             reRender()
         }
@@ -511,6 +513,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             h.itemView.setOnClickListener {
+                Haptics.tap(it)
                 selectPhoto(position)
             }
         }

@@ -41,15 +41,16 @@ class LutPackActivity : AppCompatActivity() {
         binding.tvPackTitle.text = packName
         binding.btnSavePack.text = if (wifiMode) "保存写回相机" else "保存写回 .bin"
 
-        binding.btnBack.setOnClickListener { finish() }
+        binding.btnBack.setOnClickListener { Haptics.tap(it); finish() }
         binding.btnAddCube.setOnClickListener {
+            Haptics.tap(it)
             if (looks.size >= LutBundle.MAX_SLOTS) {
                 Toast.makeText(this, "单包已达上限 18 款，请先删掉一款再添加", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             pickCube.launch(arrayOf("*/*"))
         }
-        binding.btnSavePack.setOnClickListener { savePack() }
+        binding.btnSavePack.setOnClickListener { Haptics.confirm(it); savePack() }
 
         loadPack()
     }
@@ -60,7 +61,7 @@ class LutPackActivity : AppCompatActivity() {
             val res = withContext(Dispatchers.IO) {
                 try {
                     val bytes = if (wifiMode) {
-                        val enc = URLEncoder.encode(packName, "UTF-8")
+                        val enc = URLEncoder.encode(packName, "UTF-8").replace("+", "%20")
                         val conn = (URL("$host/api/pack?name=$enc").openConnection() as HttpURLConnection).apply {
                             connectTimeout = 4000
                             readTimeout = 10000
@@ -247,7 +248,7 @@ class LutPackActivity : AppCompatActivity() {
                 try {
                     val blob = LutBundle.packBundle(looks)
                     if (wifiMode) {
-                        val enc = URLEncoder.encode(packName, "UTF-8")
+                        val enc = URLEncoder.encode(packName, "UTF-8").replace("+", "%20")
                         val conn = (URL("$host/api/pack?name=$enc").openConnection() as HttpURLConnection).apply {
                             requestMethod = "POST"
                             doOutput = true
