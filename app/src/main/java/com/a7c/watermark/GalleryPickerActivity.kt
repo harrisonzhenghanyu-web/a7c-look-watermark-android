@@ -504,7 +504,12 @@ class GalleryPickerActivity : AppCompatActivity() {
         binding.btnGoWatermark.text = if (sel.isEmpty()) "去加水印" else "去加水印 (${sel.size})"
     }
 
-    private fun showPreviewDialog(entry: GalleryEntry) {
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun showPreviewDialog(startEntry: GalleryEntry) {
+        val list = shownEntries.toList()
+        var idx = list.indexOf(startEntry).coerceAtLeast(0)
+        if (list.isEmpty()) return
+
         val dlg = Dialog(this, R.style.Theme_A7CWatermark_DarkViewer)
         dlg.setContentView(R.layout.dialog_photo_preview)
         val btnClose = dlg.findViewById<ImageButton>(R.id.btnPrevClose)
@@ -518,60 +523,107 @@ class GalleryPickerActivity : AppCompatActivity() {
         val btnToggle = dlg.findViewById<TextView>(R.id.btnPrevToggle)
         val btnWm = dlg.findViewById<TextView>(R.id.btnPrevWatermark)
 
-        tvTitle.text = entry.name
-        tvBadge.text = if (entry.selected) "已选" else "未选"
-        tvBadge.setBackgroundResource(if (entry.selected) R.drawable.bg_pill_green else R.drawable.bg_pill_alt)
-        tvBadge.setTextColor(getColor(if (entry.selected) R.color.surface_white else R.color.ink_primary))
-        btnToggle.text = if (entry.selected) "取消勾选" else "勾选"
-
-        entry.thumbFile?.takeIf { it.exists() }?.let {
-            ivPhoto.setImageBitmap(BitmapFactory.decodeFile(it.absolutePath))
-        }
-        tvSource.text = entry.status.ifBlank { "EXIF 读取中" }
-        tvLook.text = entry.filterLabel()
-        val ev = entry.lookEvent
-        tvSub.text = if (ev != null) "强度 ${ev.strength}%  ·  槽位 #${ev.slot}" else ""
-        val m = entry.meta
-        tvExif.text = listOfNotNull(m?.camera, m?.focalLength, m?.aperture, m?.shutter, m?.iso)
-            .filter { it.isNotBlank() }.joinToString("  ·  ")
-
-        // Upgrade preview asynchronously from embedded thumb to crisp high-res original
         val host = AppState.getWifiHost(this)
-        val loadJob = lifecycleScope.launch {
-            val origBmp = withContext(Dispatchers.IO) {
-                try {
-                    if (!entry.isWifi && entry.sdUri != null) {
-                        val pm = (entry.meta ?: PhotoMeta(entry.sdUri, entry.name)).copy(uri = entry.sdUri)
-                        WatermarkRenderer.decodeOrientedBitmap(contentResolver, pm, maxSide = 1800)
-                    } else if (entry.isWifi) {
-                        val f = downloadWifiOriginal(host, entry)
-                        if (f != null && f.exists()) {
-                            val pm = (entry.meta ?: PhotoMeta(Uri.fromFile(f), entry.name)).copy(uri = Uri.fromFile(f))
+        var loadJob: Job? = null
+
+        fun updateSelectionUi(entry: GalleryEntry) {
+            tvBadge.text = if (entry.selected) "已选" else "未选"
+            tvBadge.setBackgroundResource(if (entry.selected) R.drawable.bg_pill_green else R.drawable.bg_pill_alt)
+            tvBadge.setTextColor(getColor(if (entry.selected) R.color.surface_white else R.color.ink_primary))
+            btnToggle.text = if (entry.selected) "取消勾选" else "勾选"
+        }
+
+        fun toggleCurrent() {
+            val entry = list[idx]
+            entry.selected = !entry.selected
+            updateSelectionUi(entry)
+            val pos = shownEntries.indexOf(entry)
+            if (pos >= 0) adapter.notifyItemChanged(pos) else adapter.notifyDataSetChanged()
+            updateBottomBar()
+        }
+
+        fun showAt(newIdx: Int) {
+            if (newIdx !in list.indices) return
+            idx = newIdx
+            val entry = list[idx]
+            loadJob?.cancel()
+
+            tvTitle.text = "${entry.name}  (${idx + 1}/${list.size})"
+            updateSelectionUi(entry)
+            ivPhoto.setImageBitmap(null)
+            entry.thumbFile?.takeIf { it.exists() }?.let {
+                ivPhoto.setImageBitmap(BitmapFactory.decodeFile(it.absolutePath))
+            }
+            tvSource.text = entry.status.ifBlank { "EXIF 读取中" }
+            tvLook.text = entry.filterLabel()
+            val ev = entry.lookEvent
+            tvSub.text = if (ev != null) "强度 ${ev.strength}%  ·  槽位 #${ev.slot}" else ""
+            val m = entry.meta
+            tvExif.text = listOfNotNull(m?.camera, m?.focalLength, m?.aperture, m?.shutter, m?.iso)
+                .filter { it.isNotBlank() }.joinToString("  ·  ")
+
+            loadJob = lifecycleScope.launch {
+                val origBmp = withContext(Dispatchers.IO) {
+                    try {
+                        if (!entry.isWifi && entry.sdUri != null) {
+                            val pm = (entry.meta ?: PhotoMeta(entry.sdUri, entry.name)).copy(uri = entry.sdUri)
                             WatermarkRenderer.decodeOrientedBitmap(contentResolver, pm, maxSide = 1800)
+                        } else if (entry.isWifi) {
+                            val f = downloadWifiOriginal(host, entry)
+                            if (f != null && f.exists()) {
+                                val pm = (entry.meta ?: PhotoMeta(Uri.fromFile(f), entry.name)).copy(uri = Uri.fromFile(f))
+                                WatermarkRenderer.decodeOrientedBitmap(contentResolver, pm, maxSide = 1800)
+                            } else null
                         } else null
-                    } else null
-                } catch (_: Exception) {
-                    null
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+                if (origBmp != null && dlg.isShowing && list[idx] === entry) {
+                    ivPhoto.setImageBitmap(origBmp)
+                    tvSource.text = "${entry.status.ifBlank { "EXIF 直读" }} · 高清原图"
                 }
             }
-            if (origBmp != null && dlg.isShowing) {
-                ivPhoto.setImageBitmap(origBmp)
-                tvSource.text = "${entry.status.ifBlank { "EXIF 直读" }} · 高清原图"
-            }
         }
-        dlg.setOnDismissListener { loadJob.cancel() }
 
+        val gd = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: android.view.MotionEvent): Boolean = true
+            override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+                toggleCurrent()
+                return true
+            }
+            override fun onFling(
+                e1: android.view.MotionEvent?,
+                e2: android.view.MotionEvent,
+                velocityX: Float,
+                velocityY: Float
+            ): Boolean {
+                if (e1 == null || list.size <= 1) return false
+                val dx = e2.x - e1.x
+                val dy = e2.y - e1.y
+                if (kotlin.math.abs(dx) > 80 && kotlin.math.abs(dx) > kotlin.math.abs(dy) && kotlin.math.abs(velocityX) > 200) {
+                    if (dx < 0 && idx < list.size - 1) {
+                        showAt(idx + 1)
+                        return true
+                    } else if (dx > 0 && idx > 0) {
+                        showAt(idx - 1)
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+        ivPhoto.setOnTouchListener { _, ev -> gd.onTouchEvent(ev) }
+        tvBadge.setOnClickListener { toggleCurrent() }
+        btnToggle.setOnClickListener { toggleCurrent() }
         btnClose.setOnClickListener { dlg.dismiss() }
-        btnToggle.setOnClickListener {
-            entry.selected = !entry.selected
-            adapter.notifyDataSetChanged()
-            updateBottomBar()
-            dlg.dismiss()
-        }
         btnWm.setOnClickListener {
             dlg.dismiss()
-            sendEntriesToWatermark(listOf(entry))
+            sendEntriesToWatermark(listOf(list[idx]))
         }
+        dlg.setOnDismissListener { loadJob?.cancel() }
+
+        showAt(idx)
         dlg.show()
     }
 
