@@ -18,11 +18,12 @@
 装好 `a7c-look-picker` 之后，再回来按下面 3 步配置即可。
 
 ### 本项目配套相机插件（均在 Releases 提供下载）
-| 插件 | 版本 | 作用 |
-| :--- | :--- | :--- |
-| **`ExifLookTag.mod`** | v2.0 | 拍照时自动把当前「滤镜包 + 滤镜名 + 强度」写入 JPG 的 `EXIF Artist` 字段（完整支持中文） |
-| **`WifiServer.mod`** | v0.5.1 | 在相机热点下开启本地 HTTP 服务（`192.168.122.1:7790`），支持缩略图快览、无损原图下载与无线管理 `/ZVC/*.bin` |
+| 插件（中文名） | 文件名 | 版本 | 作用 |
+| :--- | :--- | :--- | :--- |
+| **滤镜 EXIF 写入插件** | `ExifLookTag.mod` | v2.0 | 拍照时自动把当前「滤镜包 + 滤镜名 + 强度」写入 JPG 的 `EXIF Artist` 字段（完整支持中文） |
+| **Wi-Fi 传图与 LUT 管理插件** | `WifiServer.mod` | v0.5.1 | 在相机热点下开启本地 HTTP 服务（`192.168.122.1:7790`），支持缩略图快览、无损原图下载与无线管理 `/ZVC/*.bin` |
 
+> **说明**：为保证相机端加载稳定，SD 卡 `/mods/` 下的 **`.mod` 文件名请保持英文原名**，不要重命名成中文。  
 > **安全说明**：以上插件均为 **纯内存加载（不刷写机身固件）**，拔掉电池静置 30 秒即可完全恢复原厂状态。
 
 ---
@@ -30,7 +31,7 @@
 ## 新手配置教程（3 步上手）
 
 ### 第 1 步：把配套插件放进相机 SD 卡
-从本仓库 **[Releases](https://github.com/harrisonzhenghanyu-web/a7c-look-watermark-android/releases)** 下载 `ExifLookTag.mod` 与 `WifiServer.mod`，复制到相机 SD 卡根目录对应位置：
+从本仓库 **[Releases](https://github.com/harrisonzhenghanyu-web/a7c-look-watermark-android/releases)** 下载 **滤镜 EXIF 写入插件**（`ExifLookTag.mod`）与 **Wi-Fi 传图与 LUT 管理插件**（`WifiServer.mod`），复制到相机 SD 卡根目录对应位置（**请保持英文文件名**）：
 
 ```text
 SD 卡根目录/
