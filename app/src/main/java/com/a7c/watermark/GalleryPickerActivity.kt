@@ -535,6 +535,32 @@ class GalleryPickerActivity : AppCompatActivity() {
         tvExif.text = listOfNotNull(m?.camera, m?.focalLength, m?.aperture, m?.shutter, m?.iso)
             .filter { it.isNotBlank() }.joinToString("  ·  ")
 
+        // Upgrade preview asynchronously from embedded thumb to crisp high-res original
+        val host = AppState.getWifiHost(this)
+        val loadJob = lifecycleScope.launch {
+            val origBmp = withContext(Dispatchers.IO) {
+                try {
+                    if (!entry.isWifi && entry.sdUri != null) {
+                        val pm = (entry.meta ?: PhotoMeta(entry.sdUri, entry.name)).copy(uri = entry.sdUri)
+                        WatermarkRenderer.decodeOrientedBitmap(contentResolver, pm, maxSide = 1800)
+                    } else if (entry.isWifi) {
+                        val f = downloadWifiOriginal(host, entry)
+                        if (f != null && f.exists()) {
+                            val pm = (entry.meta ?: PhotoMeta(Uri.fromFile(f), entry.name)).copy(uri = Uri.fromFile(f))
+                            WatermarkRenderer.decodeOrientedBitmap(contentResolver, pm, maxSide = 1800)
+                        } else null
+                    } else null
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (origBmp != null && dlg.isShowing) {
+                ivPhoto.setImageBitmap(origBmp)
+                tvSource.text = "${entry.status.ifBlank { "EXIF 直读" }} · 高清原图"
+            }
+        }
+        dlg.setOnDismissListener { loadJob.cancel() }
+
         btnClose.setOnClickListener { dlg.dismiss() }
         btnToggle.setOnClickListener {
             entry.selected = !entry.selected
