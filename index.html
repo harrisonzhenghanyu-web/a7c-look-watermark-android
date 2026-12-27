@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="A7C Look" />
+<meta name="theme-color" content="#F5F3EE" />
+<title>A7C Look Picker · 网页版</title>
+<style>
+  :root {
+    --bg: #F5F3EE;
+    --surface: #FFFFFF;
+    --alt: #EBE8E0;
+    --divider: #DEDAD1;
+    --ink: #161614;
+    --text2: #68665F;
+    --mute: #96938A;
+    --green: #11A358;
+    --green-soft: #E0F2E7;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    min-height: 100vh;
+  }
+  .app {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: calc(10px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 2px;
+  }
+  .brand {
+    display: flex;
+    flex-direction: column;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.3px;
+  }
+  .brand span {
+    font-size: 11px;
+    color: var(--text2);
+    margin-top: 2px;
+  }
+  .header-actions {
+    display: flex;
+    gap: 8px;
+  }
+  .btn {
+    border: none;
+    border-radius: 999px;
+    padding: 9px 15px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: transform .08s ease, opacity .15s ease;
+    font-family: inherit;
+  }
+  .btn:active { transform: scale(0.96); }
+  .btn-ink { background: var(--ink); color: #fff; }
+  .btn-green { background: var(--green); color: #fff; }
+  .btn-alt { background: var(--alt); color: var(--ink); }
+  .btn-soft { background: var(--green-soft); color: var(--green); }
+  .btn:disabled { opacity: 0.45; pointer-events: none; }
+
+  .card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 12px;
+    box-shadow: 0 1px 3px rgba(22, 22, 20, 0.05);
+  }
+  .preview-wrap {
+    position: relative;
+    background: #EAE6DC;
+    border-radius: 12px;
+    min-height: 240px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas#previewCanvas {
+    max-width: 100%;
+    max-height: 56vh;
+    width: auto;
+    height: auto;
+    display: block;
+    border-radius: 6px;
+  }
+  .empty-state {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--text2);
+  }
+  .empty-state .emoji {
+    font-size: 38px;
+    margin-bottom: 10px;
+  }
+  .empty-state p {
+    margin: 6px 0 16px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .meta-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .pill-green { background: var(--green-soft); color: var(--green); }
+  .pill-alt { background: var(--alt); color: var(--text2); }
+
+  .filmstrip {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 2px 2px 4px;
+    scrollbar-width: none;
+  }
+  .filmstrip::-webkit-scrollbar { display: none; }
+  .thumb {
+    flex: 0 0 64px;
+    height: 64px;
+    border-radius: 10px;
+    overflow: hidden;
+    position: relative;
+    border: 2.5px solid transparent;
+    cursor: pointer;
+    background: var(--alt);
+  }
+  .thumb.active { border-color: var(--green); }
+  .thumb img {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .thumb .badge {
+    position: absolute;
+    left: 2px; right: 2px; bottom: 2px;
+    background: rgba(22,22,20,.68);
+    color: #fff;
+    font-size: 9px;
+    text-align: center;
+    padding: 1px 3px;
+    border-radius: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .styles-row {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .styles-row::-webkit-scrollbar { display: none; }
+  .style-chip {
+    flex: 0 0 auto;
+    border: 1.5px solid var(--divider);
+    background: var(--surface);
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .style-chip.active {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #fff;
+  }
+
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .field label {
+    font-size: 11px;
+    color: var(--text2);
+    font-weight: 600;
+  }
+  .field input {
+    border: 1px solid var(--divider);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 13px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: inherit;
+    outline: none;
+  }
+  .field input:focus { border-color: var(--green); background: #fff; }
+  .toggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--text2);
+  }
+  .toggles label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .export-bar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .export-bar .btn { flex: 1 1 120px; padding: 12px 14px; font-size: 14px; }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(26px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    background: rgba(22,22,20,.92);
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s ease;
+    z-index: 99;
+    white-space: nowrap;
+  }
+  .toast.show { opacity: 1; }
+  .foot-note {
+    text-align: center;
+    font-size: 11px;
+    color: var(--mute);
+    line-height: 1.5;
+    padding-top: 4px;
+  }
+  input[type="file"] { display: none; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <h1>A7C Look Picker</h1>
+      <span>Web 水印版 · 纯本地解析 · 零安装不过期</span>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-soft" id="btnWifi" style="display:none;">相机Wi-Fi</button>
+      <button class="btn btn-ink" id="btnImport">+ 导入照片</button>
+      <input type="file" id="fileInput" accept="image/jpeg,image/jpg,image/*" multiple />
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="preview-wrap" id="previewWrap">
+      <div class="empty-state" id="emptyState">
+        <div class="emoji">📷</div>
+        <div style="font-size:15px;font-weight:700;color:var(--ink);">从相册或文件导入 JPG</div>
+        <p>自动读取相机写入的 <b>EXIF Artist</b> 滤镜信息（支持中文）<br/>所有处理均在浏览器本地完成，不会上传任何照片。</p>
+        <button class="btn btn-green" id="btnEmptyImport">选择照片开始</button>
+      </div>
+      <canvas id="previewCanvas" style="display:none;"></canvas>
+    </div>
+
+    <div class="meta-bar" id="metaBar" style="display:none;">
+      <span class="pill pill-green" id="pillSource">EXIF 直读</span>
+      <span class="pill pill-alt" id="pillExif">—</span>
+    </div>
+  </section>
+
+  <section class="card" id="filmstripCard" style="display:none;">
+    <div class="filmstrip" id="filmstrip"></div>
+  </section>
+
+  <section class="card" id="editorCard" style="display:none;">
+    <div class="styles-row" id="stylesRow"></div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label>滤镜名称（可手改）</label>
+        <input id="inLook" type="text" placeholder="例如：Portra 400" />
+      </div>
+      <div class="field">
+        <label>滤镜包名</label>
+        <input id="inPack" type="text" placeholder="例如：复古胶片" />
+      </div>
+    </div>
+
+    <div class="toggles">
+      <label><input type="checkbox" id="chkExif" checked /> 显示拍摄参数</label>
+      <label><input type="checkbox" id="chkPack" checked /> 显示滤镜包</label>
+      <label><input type="checkbox" id="chkBrand" checked /> 显示 SONY 标识</label>
+    </div>
+  </section>
+
+  <div class="export-bar" id="exportBar" style="display:none;">
+    <button class="btn btn-alt" id="btnShare">存到相册 / 分享</button>
+    <button class="btn btn-green" id="btnDownload">导出当前张</button>
+    <button class="btn btn-ink" id="btnBatch">批量导出全部</button>
+  </div>
+
+  <div class="foot-note">
+    iPhone 用户：在 Safari 点底部「分享 → 添加到主屏幕」即可像 App 一样使用，永久无需签名。<br/>
+    Designed by 郑星星儿
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const STYLES = [
+    { id: 'classic', label: '经典白底' },
+    { id: 'polaroid', label: '拍立得框' },
+    { id: 'dark', label: '暗夜画框' },
+    { id: 'overlay', label: '角标叠加' },
+    { id: 'center', label: '极简居中' },
+  ];
+
+  const state = {
+    photos: [],
+    activeIdx: -1,
+    style: 'classic',
+    showExif: true,
+    showPack: true,
+    showBrand: true,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const fileInput = $('fileInput');
+  const canvas = $('previewCanvas');
+  const ctx = canvas.getContext('2d');
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  // ---------- Pure JS EXIF Parser (UTF-8 Artist + Camera Meta) ----------
+  const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
+  const asciiDecoder = new TextDecoder('ascii');
+
+  function readAscii(view, off, len) {
+    if (off < 0 || off + len > view.byteLength) return '';
+    const slice = new Uint8Array(view.buffer, view.byteOffset + off, len);
+    let end = slice.indexOf(0);
+    if (end === -1) end = len;
+    return asciiDecoder.decode(slice.subarray(0, end)).trim();
+  }
+
+  function readUtf8(view, off, len) {
+    if (off < 0 || off + len > view.byteLength) return '';
+    const slice = new Uint8Array(view.buffer, view.byteOffset + off, len);
+    let end = slice.indexOf(0);
+    if (end === -1) end = len;
+    return utf8Decoder.decode(slice.subarray(0, end)).trim();
+  }
+
+  function parseExif(arrayBuffer) {
+    const view = new DataView(arrayBuffer);
+    const meta = {
+      artist: '',
+      model: 'ILCE-7C',
+      focal: '',
+      aperture: '',
+      shutter: '',
+      iso: '',
+      date: '',
+      orientation: 1,
+    };
+    if (view.byteLength < 4 || view.getUint16(0, false) !== 0xFFD8) return meta;
+
+    let pos = 2;
+    while (pos + 4 < view.byteLength) {
+      if (view.getUint8(pos) !== 0xFF) break;
+      const marker = view.getUint8(pos + 1);
+      if (marker === 0xDA || marker === 0xD9) break;
+      const segLen = view.getUint16(pos + 2, false);
+      if (marker === 0xE1 && pos + 10 < view.byteLength) {
+        const hdr = readAscii(view, pos + 4, 6);
+        if (hdr === 'Exif') {
+          parseTiff(view, pos + 10, meta);
+          break;
+        }
+      }
+      if (segLen < 2) break;
+      pos += 2 + segLen;
+    }
+    return meta;
+  }
+
+  function parseTiff(view, tiffStart, meta) {
+    if (tiffStart + 8 > view.byteLength) return;
+    const endian = view.getUint16(tiffStart, false);
+    const le = endian === 0x4949;
+    if (!le && endian !== 0x4D4D) return;
+    if (view.getUint16(tiffStart + 2, le) !== 0x002A) return;
+    const ifd0Off = view.getUint32(tiffStart + 4, le);
+
+    function getValOffset(entryOff, type, count) {
+      const sizes = { 1:1, 2:1, 3:2, 4:4, 5:8, 7:1, 9:4, 10:8 };
+      const total = (sizes[type] || 1) * count;
+      return total <= 4 ? entryOff + 8 : tiffStart + view.getUint32(entryOff + 8, le);
+    }
+
+    function readRational(off) {
+      if (off < 0 || off + 8 > view.byteLength) return null;
+      const num = view.getUint32(off, le);
+      const den = view.getUint32(off + 4, le);
+      return den > 0 ? num / den : null;
+    }
+
+    function parseIfd(relOff, isExifIfd) {
+      const dirOff = tiffStart + relOff;
+      if (dirOff + 2 > view.byteLength) return;
+      const count = view.getUint16(dirOff, le);
+      for (let i = 0; i < count; i++) {
+        const eOff = dirOff + 2 + i * 12;
+        if (eOff + 12 > view.byteLength) break;
+        const tag = view.getUint16(eOff, le);
+        const type = view.getUint16(eOff + 2, le);
+        const cnt = view.getUint32(eOff + 4, le);
+        const vOff = getValOffset(eOff, type, cnt);
+
+        if (!isExifIfd) {
+          if (tag === 0x0110 && type === 2) {
+            const m = readAscii(view, vOff, cnt);
+            if (m) meta.model = m;
+          } else if (tag === 0x0112) {
+            meta.orientation = view.getUint16(eOff + 8, le) || 1;
+          } else if (tag === 0x013B && (type === 2 || type === 7 || type === 1)) {
+            meta.artist = readUtf8(view, vOff, cnt);
+          } else if (tag === 0x8769) {
+            const subOff = view.getUint32(eOff + 8, le);
+            parseIfd(subOff, true);
+          }
+        } else {
+          if (tag === 0x9003 && type === 2) {
+            meta.date = readAscii(view, vOff, cnt).slice(0, 10).replace(/:/g, '.');
+          } else if (tag === 0x920A && type === 5) {
+            const v = readRational(vOff);
+            if (v && v > 0) meta.focal = `${Math.round(v)}mm`;
+          } else if (tag === 0x829D && type === 5) {
+            const v = readRational(vOff);
+            if (v && v > 0) {
+              const s = v.toFixed(1).replace(/\.0$/, '');
+              meta.aperture = `f/${s}`;
+            }
+          } else if (tag === 0x829A && type === 5) {
+            const v = readRational(vOff);
+            if (v && v > 0) {
+              if (v < 1) {
+                const denom = Math.round(1 / v);
+                meta.shutter = denom > 0 ? `1/${denom}s` : `${v.toFixed(3)}s`;
+              } else if (Math.abs(v - Math.round(v)) < 0.05) {
+                meta.shutter = `${Math.round(v)}s`;
+              } else {
+                meta.shutter = `${v.toFixed(1)}s`;
+              }
+            }
+          } else if (tag === 0x8827) {
+            const isoVal = view.getUint16(eOff + 8, le);
+            if (isoVal > 0) meta.iso = `ISO ${isoVal}`;
+          }
+        }
+      }
+    }
+
+    parseIfd(ifd0Off, false);
+  }
+
+  function parseArtistTag(raw) {
+    const s = (raw || '').trim();
+    if (!s.startsWith('A7C|')) return null;
+    const parts = s.split('|');
+    if (parts.length < 2) return null;
+    if (parts[1].toUpperCase() === 'OFF' || parts[1].toUpperCase() === 'STOCK') {
+      return { pack: '', look: 'Stock', strength: 0, source: 'EXIF 原片' };
+    }
+    if (parts.length < 4) return null;
+    let pack = parts[1].trim();
+    if (pack.toLowerCase() === 'builtin') pack = '内置默认包';
+    else if (pack.toLowerCase().endsWith('.bin')) pack = pack.slice(0, -4);
+    const look = parts[3].trim();
+    const strength = parseInt(parts[4] || '100', 10) || 100;
+    return { pack, look, strength, source: 'EXIF 直读' };
+  }
+
+  function formatParams(meta) {
+    return [meta.focal, meta.aperture, meta.shutter, meta.iso].filter(Boolean).join('  ');
+  }
+
+  // ---------- Image Loading ----------
+  function loadImageFromFile(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => resolve({ img, url });
+      img.onerror = reject;
+      img.src = url;
+    });
+  }
+
+  async function importFiles(fileList) {
+    const files = Array.from(fileList).filter(f => f.type.startsWith('image/') || /\.jpe?g$/i.test(f.name));
+    if (!files.length) return;
+    showToast(`正在读取 ${files.length} 张照片…`);
+
+    for (const file of files) {
+      try {
+        const headBuf = await file.slice(0, 262144).arrayBuffer();
+        const meta = parseExif(headBuf);
+        const tag = parseArtistTag(meta.artist);
+        const { img, url } = await loadImageFromFile(file);
+        state.photos.push({
+          id: `${Date.now()}_${Math.random().toString(36).slice(2)}`,
+          name: file.name,
+          img,
+          url,
+          meta,
+          pack: tag ? tag.pack : '',
+          look: tag ? tag.look : '',
+          source: tag ? tag.source : '未标注滤镜',
+        });
+      } catch (e) {
+        console.warn('import fail', file.name, e);
+      }
+    }
+
+    if (state.activeIdx === -1 && state.photos.length) state.activeIdx = 0;
+    else if (state.photos.length) state.activeIdx = state.photos.length - 1;
+    syncUi();
+  }
+
+  // ---------- Watermark Renderer ----------
+  function renderToCanvas(targetCanvas, photo, maxSide) {
+    const srcW = photo.img.naturalWidth || photo.img.width;
+    const srcH = photo.img.naturalHeight || photo.img.height;
+    const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
+    const iw = Math.round(srcW * scale);
+    const ih = Math.round(srcH * scale);
+    const unit = Math.max(iw, ih) / 1000;
+
+    const lookText = (photo.look || '').trim();
+    const packText = state.showPack ? (photo.pack || '').trim() : '';
+    const paramsText = state.showExif ? formatParams(photo.meta) : '';
+    const brandText = state.showBrand ? `SONY  ${(photo.meta.model || 'ILCE-7C').replace(/^ILCE-/i, 'α')}` : (photo.meta.model || '');
+
+    const c = targetCanvas.getContext('2d');
+    let cw = iw, ch = ih, px = 0, py = 0;
+
+    if (state.style === 'classic') {
+      const barH = Math.round(unit * 108);
+      cw = iw; ch = ih + barH;
+      targetCanvas.width = cw; targetCanvas.height = ch;
+      c.fillStyle = '#FFFFFF';
+      c.fillRect(0, 0, cw, ch);
+      c.drawImage(photo.img, 0, 0, iw, ih);
+
+      const padX = Math.round(unit * 38);
+      const midY = ih + barH / 2;
+
+      // Left: Look + Pack
+      c.textAlign = 'left';
+      c.textBaseline = 'middle';
+      if (lookText) {
+        c.fillStyle = '#161614';
+        c.font = `700 ${Math.round(unit * 28)}px -apple-system, "PingFang SC", sans-serif`;
+        c.fillText(lookText, padX, packText ? midY - unit * 14 : midY);
+        if (packText) {
+          c.fillStyle = '#68665F';
+          c.font = `500 ${Math.round(unit * 18)}px -apple-system, "PingFang SC", sans-serif`;
+          c.fillText(packText, padX, midY + unit * 18);
+        }
+      } else if (brandText) {
+        c.fillStyle = '#161614';
+        c.font = `700 ${Math.round(unit * 24)}px Georgia, serif`;
+        c.fillText(brandText, padX, midY);
+      }
+
+      // Right: Brand + EXIF
+      c.textAlign = 'right';
+      if (paramsText) {
+        c.fillStyle = '#161614';
+        c.font = `600 ${Math.round(unit * 22)}px -apple-system, "SF Pro Text", sans-serif`;
+        c.fillText(paramsText, cw - padX, midY - unit * 13);
+        c.fillStyle = '#68665F';
+        c.font = `600 ${Math.round(unit * 17)}px -apple-system, sans-serif`;
+        c.fillText(brandText, cw - padX, midY + unit * 16);
+      } else if (brandText) {
+        c.fillStyle = '#68665F';
+        c.font = `700 ${Math.round(unit * 20)}px Georgia, serif`;
+        c.fillText(brandText, cw - padX, midY);
+      }
+    } else if (state.style === 'polaroid') {
+      const side = Math.round(unit * 34);
+      const bottom = Math.round(unit * 140);
+      cw = iw + side * 2; ch = ih + side + bottom;
+      px = side; py = side;
+      targetCanvas.width = cw; targetCanvas.height = ch;
+      c.fillStyle = '#FAF9F5';
+      c.fillRect(0, 0, cw, ch);
+      c.drawImage(photo.img, px, py, iw, ih);
+
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      const cy = py + ih + bottom * 0.44;
+      c.fillStyle = '#161614';
+      c.font = `700 ${Math.round(unit * 30)}px Georgia, "PingFang SC", serif`;
+      c.fillText(lookText || brandText || 'SONY α7C', cw / 2, cy);
+      const sub = [packText, paramsText].filter(Boolean).join('  ·  ');
+      if (sub) {
+        c.fillStyle = '#68665F';
+        c.font = `500 ${Math.round(unit * 19)}px -apple-system, "PingFang SC", sans-serif`;
+        c.fillText(sub, cw / 2, cy + unit * 36);
+      }
+    } else if (state.style === 'dark') {
+      const side = Math.round(unit * 26);
+      const barH = Math.round(unit * 108);
+      cw = iw + side * 2; ch = ih + side + barH;
+      targetCanvas.width = cw; targetCanvas.height = ch;
+      c.fillStyle = '#161614';
+      c.fillRect(0, 0, cw, ch);
+      c.drawImage(photo.img, side, side, iw, ih);
+
+      const midY = side + ih + barH / 2;
+      c.textAlign = 'left';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#11A358';
+      c.beginPath();
+      c.arc(side + unit * 16, midY, unit * 6, 0, Math.PI * 2);
+      c.fill();
+
+      c.fillStyle = '#F5F3EE';
+      c.font = `700 ${Math.round(unit * 26)}px -apple-system, "PingFang SC", sans-serif`;
+      c.fillText(lookText || 'Stock', side + unit * 34, packText ? midY - unit * 13 : midY);
+      if (packText) {
+        c.fillStyle = '#A8A49B';
+        c.font = `500 ${Math.round(unit * 17)}px -apple-system, "PingFang SC", sans-serif`;
+        c.fillText(packText, side + unit * 34, midY + unit * 17);
+      }
+
+      c.textAlign = 'right';
+      c.fillStyle = '#F5F3EE';
+      c.font = `600 ${Math.round(unit * 21)}px -apple-system, sans-serif`;
+      c.fillText(paramsText || brandText, cw - side - unit * 12, midY - (paramsText ? unit * 13 : 0));
+      if (paramsText && brandText) {
+        c.fillStyle = '#A8A49B';
+        c.font = `600 ${Math.round(unit * 16)}px -apple-system, sans-serif`;
+        c.fillText(brandText, cw - side - unit * 12, midY + unit * 16);
+      }
+    } else if (state.style === 'overlay') {
+      targetCanvas.width = iw; targetCanvas.height = ih;
+      c.drawImage(photo.img, 0, 0, iw, ih);
+
+      const label = [lookText, packText].filter(Boolean).join(' · ') || brandText;
+      const pad = Math.round(unit * 28);
+      c.font = `700 ${Math.round(unit * 22)}px -apple-system, "PingFang SC", sans-serif`;
+      const tw1 = c.measureText(label).width;
+      c.font = `500 ${Math.round(unit * 16)}px -apple-system, sans-serif`;
+      const tw2 = paramsText ? c.measureText(paramsText).width : 0;
+      const bw = Math.max(tw1, tw2) + unit * 42;
+      const bh = paramsText ? unit * 72 : unit * 46;
+      const bx = iw - pad - bw;
+      const by = ih - pad - bh;
+
+      c.fillStyle = 'rgba(22, 22, 20, 0.58)';
+      roundRect(c, bx, by, bw, bh, unit * 14);
+      c.fill();
+
+      c.textAlign = 'right';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#FFFFFF';
+      c.font = `700 ${Math.round(unit * 22)}px -apple-system, "PingFang SC", sans-serif`;
+      c.fillText(label, bx + bw - unit * 20, by + (paramsText ? bh * 0.36 : bh * 0.5));
+      if (paramsText) {
+        c.fillStyle = 'rgba(245, 243, 238, 0.85)';
+        c.font = `500 ${Math.round(unit * 16)}px -apple-system, sans-serif`;
+        c.fillText(paramsText, bx + bw - unit * 20, by + bh * 0.72);
+      }
+    } else {
+      // center
+      const side = Math.round(unit * 42);
+      const bottom = Math.round(unit * 124);
+      cw = iw + side * 2; ch = ih + side + bottom;
+      targetCanvas.width = cw; targetCanvas.height = ch;
+      c.fillStyle = '#FFFFFF';
+      c.fillRect(0, 0, cw, ch);
+      c.drawImage(photo.img, side, side, iw, ih);
+
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      const cy = side + ih + bottom * 0.38;
+      c.fillStyle = '#161614';
+      c.font = `700 ${Math.round(unit * 25)}px -apple-system, "PingFang SC", sans-serif`;
+      const topLine = [brandText, lookText].filter(Boolean).join('   |   ');
+      c.fillText(topLine || 'A7C Look Picker', cw / 2, cy);
+      const subLine = [packText, paramsText].filter(Boolean).join('   ·   ');
+      if (subLine) {
+        c.fillStyle = '#68665F';
+        c.font = `500 ${Math.round(unit * 18)}px -apple-system, sans-serif`;
+        c.fillText(subLine, cw / 2, cy + unit * 34);
+      }
+    }
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  // ---------- UI Sync ----------
+  function renderStyles() {
+    const row = $('stylesRow');
+    row.innerHTML = '';
+    for (const s of STYLES) {
+      const btn = document.createElement('button');
+      btn.className = 'style-chip' + (state.style === s.id ? ' active' : '');
+      btn.textContent = s.label;
+      btn.onclick = () => {
+        state.style = s.id;
+        renderStyles();
+        drawActive();
+      };
+      row.appendChild(btn);
+    }
+  }
+
+  function renderFilmstrip() {
+    const strip = $('filmstrip');
+    strip.innerHTML = '';
+    state.photos.forEach((p, i) => {
+      const div = document.createElement('div');
+      div.className = 'thumb' + (i === state.activeIdx ? ' active' : '');
+      const img = document.createElement('img');
+      img.src = p.url;
+      div.appendChild(img);
+      const b = document.createElement('div');
+      b.className = 'badge';
+      b.textContent = p.look || `#${i + 1}`;
+      div.appendChild(b);
+      div.onclick = () => {
+        state.activeIdx = i;
+        syncUi();
+      };
+      strip.appendChild(div);
+    });
+  }
+
+  function drawActive() {
+    const photo = state.photos[state.activeIdx];
+    if (!photo) return;
+    renderToCanvas(canvas, photo, 1800);
+    canvas.style.display = 'block';
+    $('emptyState').style.display = 'none';
+    $('metaBar').style.display = 'flex';
+    $('pillSource').textContent = photo.source;
+    const info = [photo.meta.model, formatParams(photo.meta)].filter(Boolean).join(' · ');
+    $('pillExif').textContent = info || photo.name;
+  }
+
+  function syncUi() {
+    const has = state.photos.length > 0;
+    $('filmstripCard').style.display = state.photos.length > 1 ? 'block' : 'none';
+    $('editorCard').style.display = has ? 'block' : 'none';
+    $('exportBar').style.display = has ? 'flex' : 'none';
+    if (!has) return;
+
+    const p = state.photos[state.activeIdx];
+    $('inLook').value = p.look || '';
+    $('inPack').value = p.pack || '';
+    renderStyles();
+    renderFilmstrip();
+    drawActive();
+  }
+
+  // ---------- Export ----------
+  async function exportPhotoBlob(photo) {
+    const off = document.createElement('canvas');
+    renderToCanvas(off, photo, 4096);
+    return new Promise((resolve) => off.toBlob(resolve, 'image/jpeg', 0.94));
+  }
+
+  function downloadBlob(blob, fileName) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  // ---------- Events ----------
+  $('btnImport').onclick = () => fileInput.click();
+  $('btnEmptyImport').onclick = () => fileInput.click();
+  fileInput.onchange = (e) => {
+    importFiles(e.target.files);
+    e.target.value = '';
+  };
+
+  $('inLook').oninput = (e) => {
+    const p = state.photos[state.activeIdx];
+    if (!p) return;
+    p.look = e.target.value;
+    p.source = p.look.trim() ? '手动标注' : '未标注滤镜';
+    drawActive();
+    renderFilmstrip();
+  };
+  $('inPack').oninput = (e) => {
+    const p = state.photos[state.activeIdx];
+    if (!p) return;
+    p.pack = e.target.value;
+    drawActive();
+  };
+  $('chkExif').onchange = (e) => { state.showExif = e.target.checked; drawActive(); };
+  $('chkPack').onchange = (e) => { state.showPack = e.target.checked; drawActive(); };
+  $('chkBrand').onchange = (e) => { state.showBrand = e.target.checked; drawActive(); };
+
+  $('btnDownload').onclick = async () => {
+    const p = state.photos[state.activeIdx];
+    if (!p) return;
+    showToast('正在生成高清图…');
+    const blob = await exportPhotoBlob(p);
+    const outName = p.name.replace(/\.[^.]+$/, '') + '_a7c.jpg';
+    downloadBlob(blob, outName);
+    showToast('已导出：' + outName);
+  };
+
+  $('btnShare').onclick = async () => {
+    const p = state.photos[state.activeIdx];
+    if (!p) return;
+    showToast('正在准备系统分享…');
+    const blob = await exportPhotoBlob(p);
+    const outName = p.name.replace(/\.[^.]+$/, '') + '_a7c.jpg';
+    const file = new File([blob], outName, { type: 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: outName });
+      } catch (_) {}
+    } else {
+      downloadBlob(blob, outName);
+      showToast('当前浏览器不支持系统分享，已改为下载');
+    }
+  };
+
+  $('btnBatch').onclick = async () => {
+    if (!state.photos.length) return;
+    for (let i = 0; i < state.photos.length; i++) {
+      const p = state.photos[i];
+      showToast(`正在导出 ${i + 1} / ${state.photos.length}…`);
+      const blob = await exportPhotoBlob(p);
+      const outName = p.name.replace(/\.[^.]+$/, '') + '_a7c.jpg';
+      downloadBlob(blob, outName);
+      await new Promise(r => setTimeout(r, 350));
+    }
+    showToast(`已完成 ${state.photos.length} 张导出`);
+  };
+
+  // Auto-detect if served directly from camera WifiServer.mod
+  if (location.hostname === '192.168.122.1') {
+    const btnWifi = $('btnWifi');
+    btnWifi.style.display = 'inline-flex';
+    btnWifi.onclick = async () => {
+      showToast('正在读取相机照片列表…');
+      try {
+        const res = await fetch('/api/photos?offset=0&limit=50');
+        const json = await res.json();
+        showToast(`相机共返回 ${(json.photos || []).length} 张（请先下载至相册再导入）`);
+      } catch (e) {
+        showToast('读取相机失败：' + e.message);
+      }
+    };
+  }
+})();
+</script>
+</body>
+</html>
