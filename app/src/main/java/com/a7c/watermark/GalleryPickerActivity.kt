@@ -176,31 +176,52 @@ class GalleryPickerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val (entries, err) = withContext(Dispatchers.IO) {
                 try {
-                    val conn = (URL("$host/api/photos").openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 4000
-                        readTimeout = 8000
-                    }
-                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    conn.disconnect()
-                    val arr = JSONObject(body).optJSONArray("photos")
                     val list = mutableListOf<GalleryEntry>()
-                    if (arr != null) {
-                        for (i in 0 until arr.length()) {
-                            val o = arr.getJSONObject(i)
-                            val nm = o.optString("name", "")
-                            val sz = o.optLong("size", 0L)
-                            val dir = o.optString("dir", "100MSDCF").ifBlank { "100MSDCF" }
-                            if (nm.isNotBlank()) {
-                                val thumb = File(cacheDir, "wifi_thumbs/${dir}_$nm.jpg")
-                                list += GalleryEntry(
-                                    key = "wifi:$dir/$nm",
-                                    name = nm,
-                                    sizeBytes = sz,
-                                    isWifi = true,
-                                    wifiDir = dir,
-                                    thumbFile = thumb.takeIf { it.exists() && it.length() > 0 }
-                                )
+                    val seenKeys = HashSet<String>()
+                    var offset = 0
+                    val pageSize = 300
+                    var page = 0
+                    var hasMore = true
+                    while (hasMore && page < 50) {
+                        page++
+                        val conn = (URL("$host/api/photos?offset=$offset&limit=$pageSize").openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 4000
+                            readTimeout = 10000
+                        }
+                        val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        conn.disconnect()
+                        val obj = JSONObject(body)
+                        val arr = obj.optJSONArray("photos")
+                        var pageCount = 0
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                val o = arr.getJSONObject(i)
+                                val nm = o.optString("name", "")
+                                val sz = o.optLong("size", 0L)
+                                val dir = o.optString("dir", "100MSDCF").ifBlank { "100MSDCF" }
+                                if (nm.isNotBlank()) {
+                                    pageCount++
+                                    val key = "wifi:$dir/$nm"
+                                    if (seenKeys.add(key)) {
+                                        val thumb = File(cacheDir, "wifi_thumbs/${dir}_$nm.jpg")
+                                        list += GalleryEntry(
+                                            key = key,
+                                            name = nm,
+                                            sizeBytes = sz,
+                                            isWifi = true,
+                                            wifiDir = dir,
+                                            thumbFile = thumb.takeIf { it.exists() && it.length() > 0 }
+                                        )
+                                    }
+                                }
                             }
+                        }
+                        hasMore = obj.optBoolean("hasMore", false) && pageCount > 0
+                        val nextOffset = obj.optInt("nextOffset", offset + pageCount)
+                        if (nextOffset <= offset) {
+                            hasMore = false
+                        } else {
+                            offset = nextOffset
                         }
                     }
                     list.sortWith(compareByDescending<GalleryEntry> { it.wifiDir }.thenByDescending { it.name })
@@ -247,30 +268,38 @@ class GalleryPickerActivity : AppCompatActivity() {
                 }
                 val parsedEvents = if (logUris.isNotEmpty()) LookParser.parseLookLog(contentResolver, logUris).first else emptyList()
 
-                val jpgs = mutableListOf<DocumentFile>()
-                val dcim = root.listFiles().firstOrNull { it.isDirectory && it.name.equals("DCIM", ignoreCase = true) }
+                val jpgs = mutableListOf<Pair<String, DocumentFile>>()
+                val dcim = if (root.name.equals("DCIM", ignoreCase = true)) {
+                    root
+                } else {
+                    root.listFiles().firstOrNull { it.isDirectory && it.name.equals("DCIM", ignoreCase = true) }
+                }
                 if (dcim != null) {
                     for (sub in dcim.listFiles()) {
                         if (sub.isDirectory) {
+                            val subName = sub.name?.ifBlank { "DCIM" } ?: "DCIM"
                             for (f in sub.listFiles()) {
                                 val nm = f.name ?: continue
-                                if (f.isFile && (nm.endsWith(".jpg", true) || nm.endsWith(".jpeg", true))) jpgs += f
+                                if (f.isFile && (nm.endsWith(".jpg", true) || nm.endsWith(".jpeg", true))) {
+                                    jpgs += subName to f
+                                }
                             }
                         }
                     }
                 }
-                val list = jpgs.map { f ->
+                val list = jpgs.map { (subName, f) ->
                     val nm = f.name ?: "photo.jpg"
-                    val thumb = File(cacheDir, "sd_thumbs/${nm}_${f.length()}.jpg")
+                    val thumb = File(cacheDir, "sd_thumbs/${subName}_${nm}_${f.length()}.jpg")
                     GalleryEntry(
                         key = "sd:${f.uri}",
                         name = nm,
                         sizeBytes = f.length(),
                         isWifi = false,
+                        wifiDir = subName,
                         sdUri = f.uri,
                         thumbFile = thumb.takeIf { it.exists() && it.length() > 0 }
                     )
-                }.sortedByDescending { it.name }
+                }.sortedWith(compareByDescending<GalleryEntry> { it.wifiDir }.thenByDescending { it.name })
                 list to parsedEvents
             }
 
@@ -316,7 +345,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                         val outFile = if (entry.isWifi) {
                             File(cacheDir, "wifi_thumbs/${entry.wifiDir}_${entry.name}.jpg")
                         } else {
-                            File(cacheDir, "sd_thumbs/${entry.name}_${entry.sizeBytes}.jpg")
+                            File(cacheDir, "sd_thumbs/${entry.wifiDir}_${entry.name}_${entry.sizeBytes}.jpg")
                         }
                         val info = ExifHeadParser.parseAndCacheThumb(headBytes, entry.name, outFile)
                         val fixedMeta = info.meta.copy(uri = entry.sdUri ?: Uri.EMPTY)
