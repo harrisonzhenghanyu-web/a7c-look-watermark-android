@@ -11,8 +11,8 @@ android {
         applicationId = "com.a7c.watermark"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "3.2.1"
+        versionCode = 7
+        versionName = "3.4.0"
     }
 
     buildTypes {
