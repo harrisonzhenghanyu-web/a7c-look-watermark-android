@@ -678,11 +678,15 @@ class LutMarketActivity : AppCompatActivity() {
         }
         conn.outputStream.use { it.write(blob) }
         val code = conn.responseCode
+        val errBody = if (code != 200) {
+            try { conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().trim() }.orEmpty() } catch (_: Exception) { "" }
+        } else ""
         conn.disconnect()
         return if (code == 200) {
             true to "已无线推送 $targetName（$lookCount 款滤镜）"
         } else {
-            false to "推送失败 HTTP $code（请确认相机已装 WifiServer.mod v0.5.1+）"
+            val detail = if (errBody.isNotBlank()) "：$errBody" else ""
+            false to "推送失败 HTTP $code$detail"
         }
     }
 
