@@ -44,5 +44,9 @@
             android:name=".LutPackActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".LutMarketActivity"
+            android:exported="false" />
+
     </application>
 </manifest>

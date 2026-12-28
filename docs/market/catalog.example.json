@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-26T16:45:00Z",
+  "packs": [
+    {
+      "id": "film-classic-01",
+      "name": "复古胶片合集",
+      "fileName": "film_classic.bin",
+      "author": "郑星星儿",
+      "version": "1.0.0",
+      "category": ["胶片", "街拍"],
+      "description": "示例条目：替换为真实的 ZVLOOK01 v1 .bin 滤镜包与样张链接。",
+      "looks": ["Portra 400", "Fuji NC", "CineStill 800T"],
+      "sizeBytes": 6492,
+      "sha256": "",
+      "downloadUrl": "https://raw.githubusercontent.com/harrisonzhenghanyu-web/a7c-look-market/main/packs/film_classic.bin",
+      "coverBeforeUrl": "https://raw.githubusercontent.com/harrisonzhenghanyu-web/a7c-look-market/main/previews/film_before.jpg",
+      "coverAfterUrl": "https://raw.githubusercontent.com/harrisonzhenghanyu-web/a7c-look-market/main/previews/film_after.jpg",
+      "camera": ["ILCE-7C"]
+    }
+  ]
+}

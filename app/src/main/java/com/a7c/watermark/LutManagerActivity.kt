@@ -76,6 +76,12 @@ class LutManagerActivity : AppCompatActivity() {
             if (isWifiMode) refreshPacks() else openSdTree.launch(null)
         }
         binding.btnNewPack.setOnClickListener { Haptics.tap(it); showNewPackDialog() }
+        binding.cardLutMarket.setOnClickListener {
+            Haptics.tap(it)
+            val i = Intent(this, LutMarketActivity::class.java)
+            sdRootUri?.let { uri -> i.putExtra("sd_tree_uri", uri.toString()) }
+            startActivity(i)
+        }
         binding.btnImportBin.setOnClickListener {
             Haptics.tap(it)
             if (!isWifiMode && zvcDir == null) {

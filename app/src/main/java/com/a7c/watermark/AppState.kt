@@ -8,6 +8,10 @@ object AppState {
     private const val KEY_SD_URI = "sd_tree_uri"
     private const val KEY_WIFI_HOST = "wifi_host"
     private const val KEY_SAVED = "saved_names"
+    private const val KEY_MARKET_URL = "market_catalog_url"
+
+    const val DEFAULT_MARKET_CATALOG_URL =
+        "https://raw.githubusercontent.com/harrisonzhenghanyu-web/a7c-look-market/main/catalog.json"
 
     // Transient handoff list from GalleryPickerActivity -> MainActivity
     var handoffPhotos: List<PhotoItem>? = null
@@ -47,6 +51,19 @@ object AppState {
         cur.addAll(names)
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putStringSet(KEY_SAVED, cur)
+            .apply()
+    }
+
+    fun getMarketCatalogUrl(ctx: Context): String {
+        val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MARKET_URL, DEFAULT_MARKET_CATALOG_URL)
+        return raw?.trim()?.takeIf { it.isNotBlank() } ?: DEFAULT_MARKET_CATALOG_URL
+    }
+
+    fun setMarketCatalogUrl(ctx: Context, url: String) {
+        val cleaned = url.trim().ifBlank { DEFAULT_MARKET_CATALOG_URL }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MARKET_URL, cleaned)
             .apply()
     }
 }
