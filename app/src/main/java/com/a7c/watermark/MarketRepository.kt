@@ -97,7 +97,7 @@ object MarketRepository {
 
     fun hasUpdate(ctx: Context, pack: MarketPack): Boolean {
         if (!isDownloaded(ctx, pack)) return false
-        val localVer = getDownloadedVersion(ctx, pack) ?: return false
+        val localVer = getDownloadedVersion(ctx, pack.id) ?: return false
         return localVer != pack.version && pack.version.isNotBlank()
     }
 
