@@ -675,24 +675,76 @@ class GalleryPickerActivity : AppCompatActivity() {
         dlg.show()
     }
 
-    private suspend fun downloadWifiOriginal(host: String, entry: GalleryEntry): File? {
-        val dir = File(cacheDir, "wifi_photos").apply { mkdirs() }
-        val dst = File(dir, entry.name)
-        if (dst.exists() && dst.length() > 0L) return dst
+    private val originalLock = kotlinx.coroutines.sync.Mutex()
+    private val originalSession = java.util.UUID.randomUUID().toString()
+    private val verifiedLengths = mutableMapOf<File, Long>()
+
+    private fun isSafeSingleName(name: String): Boolean {
+        return name.isNotBlank() &&
+            !name.contains('/') &&
+            !name.contains('\\') &&
+            !name.contains("..") &&
+            name != "."
+    }
+
+    private fun completeOriginal(file: File, bytes: Long): Boolean {
+        if (bytes < 4 || !file.isFile || file.length() != bytes) return false
         return try {
+            java.io.RandomAccessFile(file, "r").use {
+                if (it.readUnsignedShort() != 0xffd8) return false
+                it.seek(bytes - 2)
+                it.readUnsignedShort() == 0xffd9
+            }
+        } catch (_: java.io.IOException) {
+            false
+        }
+    }
+
+    private suspend fun downloadWifiOriginal(host: String, entry: GalleryEntry): File? {
+        if (!isSafeSingleName(entry.name) || !isSafeSingleName(entry.wifiDir)) return null
+        originalLock.lock()
+        try {
+            val dir = File(cacheDir, "wifi_photos_v3/$originalSession/${entry.wifiDir}/${entry.sizeBytes}")
+            if (!dir.mkdirs() && !dir.isDirectory) return null
+            val dst = File(dir, entry.name)
+            verifiedLengths[dst]?.let { if (completeOriginal(dst, it)) return dst }
             val encName = URLEncoder.encode(entry.name, "UTF-8")
             val encDir = URLEncoder.encode(entry.wifiDir, "UTF-8")
-            val conn = (URL("$host/api/photo?name=$encName&dir=$encDir").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6000
-                readTimeout = 30000
+            val url = URL("$host/api/photo?name=$encName&dir=$encDir")
+            repeat(2) { attempt ->
+                try {
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 6000
+                        readTimeout = 30000
+                        setRequestProperty("Accept-Encoding", "identity")
+                    }
+                    try {
+                        if (conn.responseCode != 200) return@repeat
+                        val expected = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: entry.sizeBytes
+                        if (expected < 4 || (entry.sizeBytes > 0L && expected < entry.sizeBytes)) return@repeat
+                        val tmp = File.createTempFile("wifi", ".part", dir)
+                        try {
+                            val bytes = conn.inputStream.use { input ->
+                                FileOutputStream(tmp).use { out -> input.copyTo(out) }
+                            }
+                            if (bytes != expected || !completeOriginal(tmp, expected)) return@repeat
+                            if (dst.exists()) dst.delete()
+                            if (!tmp.renameTo(dst)) return null
+                            verifiedLengths[dst] = bytes
+                            return dst
+                        } finally {
+                            if (tmp.exists()) tmp.delete()
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                } catch (_: java.io.IOException) {
+                    if (attempt == 1) return null
+                }
             }
-            conn.inputStream.use { ins ->
-                FileOutputStream(dst).use { out -> ins.copyTo(out) }
-            }
-            conn.disconnect()
-            dst
-        } catch (_: Exception) {
-            null
+            return null
+        } finally {
+            originalLock.unlock()
         }
     }
 
@@ -769,14 +821,41 @@ class GalleryPickerActivity : AppCompatActivity() {
             val items = withContext(Dispatchers.IO) {
                 val res = mutableListOf<PhotoItem>()
                 for ((i, e) in sel.withIndex()) {
+                    val downloadedFile = if (e.isWifi) downloadWifiOriginal(host, e) else null
                     val uri = if (e.isWifi) {
-                        downloadWifiOriginal(host, e)?.let { Uri.fromFile(it) }
+                        downloadedFile?.let { Uri.fromFile(it) }
                     } else {
                         e.sdUri
                     }
                     if (uri != null) {
-                        val meta = (e.meta ?: PhotoMeta(uri, e.name, null, "", "", "", "", "", 1, "")).copy(uri = uri)
-                        res += PhotoItem(meta, e.lookEvent, e.status.ifBlank { "EXIF直读" })
+                        var meta = (e.meta ?: PhotoMeta(uri, e.name, null, "", "", "", "", "", 1, "")).copy(uri = uri)
+                        var ev = e.lookEvent
+                        var st = e.status.ifBlank { "EXIF直读" }
+                        if (ev == null && downloadedFile != null && downloadedFile.exists()) {
+                            try {
+                                val headBuf = ByteArray(minOf(98304L, downloadedFile.length()).toInt())
+                                downloadedFile.inputStream().use { ins ->
+                                    var off = 0
+                                    while (off < headBuf.size) {
+                                        val n = ins.read(headBuf, off, headBuf.size - off)
+                                        if (n <= 0) break
+                                        off += n
+                                    }
+                                }
+                                val parsed = ExifHeadParser.parseAndCacheThumb(
+                                    headBuf,
+                                    e.name,
+                                    File(cacheDir, "wifi_thumbs/${e.wifiDir}_${e.name}.jpg")
+                                )
+                                meta = parsed.meta.copy(uri = uri)
+                                if (parsed.lookEvent != null) {
+                                    ev = parsed.lookEvent
+                                    st = parsed.status
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
+                        res += PhotoItem(meta, ev, st)
                     }
                     withContext(Dispatchers.Main) {
                         binding.progressBar.progress = i + 1

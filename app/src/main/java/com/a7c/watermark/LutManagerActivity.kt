@@ -406,7 +406,7 @@ class LutManagerActivity : AppCompatActivity() {
                     false
                 }
             }
-            Toast.makeText(this@LutManagerActivity, if (ok) "已从相机删除 $name" else "删除失败（请确认相机已升级 WifiServer.mod v0.5）", Toast.LENGTH_LONG).show()
+            Toast.makeText(this@LutManagerActivity, if (ok) "已从相机删除 $name" else "删除失败（请确认相机已装对应固件的 WifiServer.mod，只读接口不支持写入）", Toast.LENGTH_LONG).show()
             refreshPacks()
         }
     }
@@ -426,7 +426,7 @@ class LutManagerActivity : AppCompatActivity() {
             conn.outputStream.use { it.write(blob) }
             val code = conn.responseCode
             conn.disconnect()
-            if (code == 200) true to "已无线推送 $name" else false to "HTTP $code（请确认相机已装 WifiServer.mod v0.5）"
+            if (code == 200) true to "已无线推送 $name" else false to "HTTP $code（请确认相机已装对应固件的 WifiServer.mod，只读接口不支持写入）"
         } catch (e: Exception) {
             false to "推送失败：${e.message}"
         }

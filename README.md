@@ -1,6 +1,6 @@
 # A7C Look Picker（Android）
 
-> 为 **Sony α7C (`ILCE-7C`, FW 2.00)** 打造的极简暖米纸风格影像工作台  
+> 为 **Sony α7C (`ILCE-7C`, FW 2.00 / FW 2.03)** 打造的极简暖米纸风格影像工作台  
 > **无线缩略图传图 · EXIF 直读滤镜水印 · 无线 LUT 滤镜包管理**  
 > *Designed by 郑星星儿*
 
@@ -8,21 +8,22 @@
 
 ## ⚠️ 使用前提（必看）
 
-本 App **不是独立修图软件**，需要配合相机端的 **纯 RAM 扩展插件** 一起使用（目前仅针对 **Sony α7C / `ILCE-7C` FW 2.00** 实机验证）。
+本 App **不是独立修图软件**，需要配合相机端的 **纯 RAM 扩展插件** 一起使用（现已同时提供 **Sony α7C / `ILCE-7C` FW 2.00** 与 **FW 2.03** 两套独立 `.mod` 插件，**严禁跨固件混用**）。
 
-### 第 0 步：先安装 `a7c-look-picker`（未安装必看）
-如果你还没有给相机安装过滤镜切换插件，**请先前往以下仓库完成基础安装**：
+### 第 0 步：先安装相机基础滤镜插件（未安装必看）
+- **FW 2.00 机身**：请先安装 **[harrisonzhenghanyu-web/a7c-look-picker](https://github.com/harrisonzhenghanyu-web/a7c-look-picker)**
+- **FW 2.03 机身**：请先安装 FW 2.03 适配版基础插件（如 **[yyffqq261020-yu/sony-a7c-fw203-adapter](https://github.com/yyffqq261020-yu/sony-a7c-fw203-adapter)** 等兼容 SMOD v2 的 SD-Boot 底座）
 
-👉 **[https://github.com/harrisonzhenghanyu-web/a7c-look-picker](https://github.com/harrisonzhenghanyu-web/a7c-look-picker)**
+装好基础滤镜插件之后，再按机身固件版本选择对应的 `.mod` 插件完成下面 3 步配置即可。
 
-装好 `a7c-look-picker` 之后，再回来按下面 3 步配置即可。
+### 本项目配套相机插件（区分 FW 2.00 / FW 2.03）
+| 插件（中文名） | 文件名 | 作用 |
+| :--- | :--- | :--- |
+| **滤镜 EXIF 写入插件** | `ExifLookTag.mod` | 拍照时自动把当前「滤镜包 + 滤镜名 + 强度」写入 JPG 的 `EXIF Artist` 字段（完整支持中文） |
+| **Wi-Fi 传图与 LUT 管理插件** | `WifiServer.mod` | 在相机热点下开启本地 HTTP 服务（`192.168.122.1:7790`），支持缩略图快览、无损原图下载与无线管理 `/ZVC/*.bin` |
+| **Wi-Fi 传图插件（iOS 网页版）** | `Wifiserver-ios.mod` | 支持从 `/ZVC/web.html` 加载网页版（与 `WifiServer.mod` **二选一启用**） |
 
-### 本项目配套相机插件（均在 Releases 提供下载）
-| 插件（中文名） | 文件名 | 版本 | 作用 |
-| :--- | :--- | :--- | :--- |
-| **滤镜 EXIF 写入插件** | `ExifLookTag.mod` | v2.0 | 拍照时自动把当前「滤镜包 + 滤镜名 + 强度」写入 JPG 的 `EXIF Artist` 字段（完整支持中文） |
-| **Wi-Fi 传图与 LUT 管理插件** | `WifiServer.mod` | v0.5.1 | 在相机热点下开启本地 HTTP 服务（`192.168.122.1:7790`），支持缩略图快览、无损原图下载与无线管理 `/ZVC/*.bin` |
-
+> **重要提醒**：**FW 2.00 与 FW 2.03 的 `.mod` 固件符号偏移不同，绝对不要混用！** 请务必在相机 `MENU → 设置 → 版本` 核对固件号后再复制对应目录的 `.mod`。  
 > **说明**：为保证相机端加载稳定，SD 卡 `/mods/` 下的 **`.mod` 文件名请保持英文原名**，不要重命名成中文。  
 > **安全说明**：以上插件均为 **纯内存加载（不刷写机身固件）**，拔掉电池静置 30 秒即可完全恢复原厂状态。
 
@@ -45,7 +46,7 @@ SD 卡根目录/
 安全弹出 SD 卡插回 A7C 开机加载插件即可。
 
 ### 第 2 步：手机安装 App
-在 **[Releases](https://github.com/harrisonzhenghanyu-web/a7c-look-watermark-android/releases)** 下载最新的 **`A7C-Look-Picker-v3.2.1.apk`**，在安卓手机上允许「安装未知来源应用」并完成安装。
+在 **[Releases](https://github.com/harrisonzhenghanyu-web/a7c-look-watermark-android/releases)** 下载最新的 **`A7C-Look-Picker-v3.5.0.apk`**，在安卓手机上允许「安装未知来源应用」并完成安装（单个 APK 同时兼容 FW 2.00 与 FW 2.03 相机端插件）。
 
 ### 第 3 步：选择连接方式开始使用
 
@@ -93,11 +94,14 @@ SD 卡根目录/
 - **Q：会改坏相机或原图吗？**  
   不会。所有 `.mod` 均为纯 RAM 运行，拔电池 30 秒即可恢复原厂；导图「保存原图」为无损字节拷贝。
 - **Q：支持其他机型或 iOS 吗？**  
-  目前仅在 **Sony α7C (`ILCE-7C`, FW 2.00)** 实机验证。iOS 版 SwiftUI 工程已另行开源在 [a7c-look-picker-ios](https://github.com/harrisonzhenghanyu-web/a7c-look-picker-ios)（测试中）。
+  目前支持 **Sony α7C (`ILCE-7C`) FW 2.00 与 FW 2.03**（请按固件号选择对应 `.mod`，安卓 App 通用）。iOS 版 SwiftUI 工程已另行开源在 [a7c-look-picker-ios](https://github.com/harrisonzhenghanyu-web/a7c-look-picker-ios)（测试中）。
 
 ---
 
 ## 版本更新亮点
+- **v3.5.0**：新增 **FW 2.03** 相机端全套插件（`ExifLookTag.mod` / `WifiServer.mod` / `Wifiserver-ios.mod`）；主页动态显示已连接固件版本（`FW 2.00` / `FW 2.03`）；修复 Wi-Fi 原图并发下载与残缺缓存问题（串行锁 + `.part` 原子改名 + `Content-Length` 与 JPEG `FFD8..FFD9` 完整性校验 + 自动重试）
+- **v3.4.0**：同步手写风图标与水印排版层次优化
+- **v3.3.0**：新增静态 LUT 滤镜市场、分页扫描与日期目录支持、修复无线新建 `.bin` 缺少 `O_CREAT`
 - **v3.2.1**：LUT 详情页双行大按钮、`.bin` 包与滤镜名重命名、全局触感振动反馈、预览绿框勾选与批量加水印
 - **v3.1.0**：打通 `WifiServer.mod` v0.5.1（UTF-8 中文包名解码），实现无线 LUT 管理
 - **v3.0.0**：全新 `A7C Look Picker` 暖米纸主题主页、统一 Wi-Fi / SD 缩略图导图相册、相册导入、胶片缩略图条

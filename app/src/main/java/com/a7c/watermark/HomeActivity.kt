@@ -8,6 +8,7 @@ import com.a7c.watermark.databinding.ActivityHomeBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -53,22 +54,42 @@ class HomeActivity : AppCompatActivity() {
 
         val host = AppState.getWifiHost(this)
         lifecycleScope.launch {
-            val online = withContext(Dispatchers.IO) {
+            val (online, fwVer) = withContext(Dispatchers.IO) {
                 try {
                     val conn = (URL("$host/api/status").openConnection() as HttpURLConnection).apply {
                         connectTimeout = 1200
-                        readTimeout = 1200
+                        readTimeout = 1500
                     }
                     val code = conn.responseCode
+                    val body = if (code == 200) {
+                        try {
+                            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        } catch (_: Exception) {
+                            ""
+                        }
+                    } else ""
                     conn.disconnect()
-                    code == 200
+                    if (code == 200) {
+                        val fw = try {
+                            JSONObject(body).optString("fw", "").trim()
+                        } catch (_: Exception) {
+                            ""
+                        }
+                        true to fw
+                    } else {
+                        false to ""
+                    }
                 } catch (_: Exception) {
-                    false
+                    false to ""
                 }
             }
             if (online) {
                 binding.dotWifi.setBackgroundResource(R.drawable.bg_dot_green)
-                binding.tvWifiStatus.text = "相机 Wi-Fi 已连接"
+                binding.tvWifiStatus.text = if (fwVer.isNotBlank()) {
+                    "相机 Wi-Fi 已连接 · FW $fwVer"
+                } else {
+                    "相机 Wi-Fi 已连接"
+                }
             } else {
                 binding.dotWifi.setBackgroundResource(R.drawable.bg_dot_amber)
                 binding.tvWifiStatus.text = "相机 Wi-Fi 未连接"
