@@ -872,6 +872,51 @@ class GalleryPickerActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun isDuplicateNameError(e: Throwable): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            if (t is android.database.sqlite.SQLiteConstraintException) return true
+            val m = t.message ?: ""
+            if (m.contains("UNIQUE constraint failed", true) || m.contains("SQLITE_CONSTRAINT", true)) return true
+            t = t.cause
+        }
+        return false
+    }
+
+    private fun withNumberSuffix(name: String, n: Int): String {
+        val dot = name.lastIndexOf('.')
+        return if (dot > 0) "${name.substring(0, dot)} ($n)${name.substring(dot)}" else "$name ($n)"
+    }
+
+    /**
+     * Insert a new MediaStore image row. Some ROMs (HyperOS) throw
+     * SQLiteConstraintException: UNIQUE constraint failed: files._data when a file with the same
+     * name already exists in Pictures/A7C原图 instead of auto-renaming, so retry with "name (1).ext"
+     * style suffixes and return the name that actually got accepted.
+     */
+    private fun insertPhotoRow(desiredName: String): Pair<Uri?, String> {
+        var candidate = desiredName
+        var n = 0
+        while (true) {
+            val cv = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, candidate)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                if (Build.VERSION.SDK_INT >= 29) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/A7C原图")
+                }
+            }
+            try {
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                if (uri != null) return uri to candidate
+                if (n >= 200) return null to candidate
+            } catch (e: Exception) {
+                if (!isDuplicateNameError(e)) throw e
+            }
+            n++
+            candidate = withNumberSuffix(desiredName, n)
+        }
+    }
+
     private fun startSaveOriginals(sel: List<GalleryEntry>, liveTranscode: Boolean) {
         val host = AppState.getWifiHost(this)
         exporting = true
@@ -887,6 +932,7 @@ class GalleryPickerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val savedList = mutableListOf<String>()
             val failures = mutableListOf<String>()
+            val renames = mutableListOf<String>()
             var liveDone = 0
             var liveFail = 0
             var liveIn = 0L
@@ -898,15 +944,11 @@ class GalleryPickerActivity : AppCompatActivity() {
                         var liveSummary: LiveExportSummary? = null
                         var failReason = ""
                         var outUri: Uri? = null
+                        var savedAsName: String? = null
                         val ok = try {
-                            val cv = ContentValues().apply {
-                                put(MediaStore.Images.Media.DISPLAY_NAME, e.name)
-                                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                                if (Build.VERSION.SDK_INT >= 29) {
-                                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/A7C原图")
-                                }
-                            }
-                            outUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                            val (rowUri, rowName) = insertPhotoRow(e.name)
+                            outUri = rowUri
+                            savedAsName = rowName
                             val uriNow = outUri
                             if (uriNow != null) {
                                 var wrote = false
@@ -976,6 +1018,8 @@ class GalleryPickerActivity : AppCompatActivity() {
                             }
                         } else {
                             savedList += e.name
+                            val sn = savedAsName
+                            if (sn != null && sn != e.name) renames += "${e.name} → $sn"
                         }
                         liveSummary?.let {
                             liveDone++
@@ -998,6 +1042,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                 val liveNote = buildString {
                     if (liveDone > 0) append("，其中 Live 转码 $liveDone 张（${fmtMb(liveIn)}→${fmtMb(liveOut)}）")
                     if (liveFail > 0) append("，$liveFail 张 Live 转码失败已原样保存")
+                    if (renames.isNotEmpty()) append("，${renames.size} 张重名另存为（${renames.first()}${if (renames.size > 1) " 等" else ""}）")
                 }
                 Toast.makeText(
                     this@GalleryPickerActivity,
