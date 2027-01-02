@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -805,7 +806,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                 val oc = LivePhotoTranscoder.transcode(srcMp4, outMp4, onProgress = onProgress)
                 if (oc.ok && outMp4.length() > 0 && outMp4.length() < srcMp4.length()) {
                     mp4File = outMp4
-                    note = "${oc.codec} ${oc.fps}fps"
+                    note = "${oc.codec} ${oc.fps}fps" + if (oc.audio) "+AAC" else "（无音轨）"
                 } else {
                     note = "转码未生效: ${oc.message}"
                 }
@@ -857,7 +858,7 @@ class GalleryPickerActivity : AppCompatActivity() {
             .setTitle("检测到 ${liveSel.size} 张 Live 图")
             .setMessage(
                 "是否在导出时把内嵌视频转码压缩为 HEVC？\n\n" +
-                    "「压缩导出」：转码后体积约缩小 80–95%（原 ${fmtMb(liveMb)}），会去掉音轨、画质略有损失。\n" +
+                    "「压缩导出」：转码后体积约缩小 80–95%（原 ${fmtMb(liveMb)}），画质略有损失，声音会转为 AAC 保留。\n" +
                     "「原样保存」：保持相机原始文件大小。"
             )
             .setPositiveButton("压缩导出") { _, _ ->
@@ -903,6 +904,8 @@ class GalleryPickerActivity : AppCompatActivity() {
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                 if (Build.VERSION.SDK_INT >= 29) {
                     put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/A7C原图")
+                    // keep the row hidden from Gallery until the full LV (JPEG+MP4) is written
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
             }
             try {
@@ -915,6 +918,39 @@ class GalleryPickerActivity : AppCompatActivity() {
             n++
             candidate = withNumberSuffix(desiredName, n)
         }
+    }
+
+    /**
+     * Flip IS_PENDING 1 -> 0 so MediaProvider rescans the finished file (size / dimensions / date
+     * taken) and Gallery can list it. Without this the freshly inserted row keeps its insert-time
+     * metadata (0 bytes) and the photo never shows up in the album. Also pokes MediaScanner as a
+     * belt-and-braces refresh for ROMs that skip the scan on pending-clear.
+     */
+    private fun finalizePhotoRow(uri: Uri, displayName: String): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) {
+            var ok = false
+            for (attempt in 0 until 3) {
+                try {
+                    val cv = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    val n = contentResolver.update(uri, cv, null, null)
+                    if (n >= 1) {
+                        ok = true
+                        break
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            if (!ok) return false
+        }
+        try {
+            val path = File(
+                Environment.getExternalStorageDirectory(),
+                "${Environment.DIRECTORY_PICTURES}/A7C原图/$displayName"
+            ).absolutePath
+            MediaScannerConnection.scanFile(applicationContext, arrayOf(path), arrayOf("image/jpeg"), null)
+        } catch (_: Exception) {
+        }
+        return true
     }
 
     private fun startSaveOriginals(sel: List<GalleryEntry>, liveTranscode: Boolean) {
@@ -945,7 +981,8 @@ class GalleryPickerActivity : AppCompatActivity() {
                         var failReason = ""
                         var outUri: Uri? = null
                         var savedAsName: String? = null
-                        val ok = try {
+                        var ok = false
+                        ok = try {
                             val (rowUri, rowName) = insertPhotoRow(e.name)
                             outUri = rowUri
                             savedAsName = rowName
@@ -1006,6 +1043,16 @@ class GalleryPickerActivity : AppCompatActivity() {
                                 failReason = "${ex.javaClass.simpleName}: ${ex.message}"
                             }
                             false
+                        }
+                        // clear IS_PENDING so MediaProvider rescans the finished file and Gallery
+                        // actually lists it; if that fails the row would stay invisible -> fail
+                        if (ok) {
+                            val fu = outUri
+                            val fn = savedAsName
+                            if (fu != null && fn != null && !finalizePhotoRow(fu, fn)) {
+                                ok = false
+                                failReason = "相册条目落盘失败（无法清除 IS_PENDING）"
+                            }
                         }
                         if (!ok) {
                             failures += "${e.name}：$failReason"

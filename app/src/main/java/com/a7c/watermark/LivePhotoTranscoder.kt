@@ -12,8 +12,8 @@ import java.io.File
  * On-device MP4 transcoder for LivePhoto clips: decode the camera's H.264 track straight into a
  * hardware HEVC (or H.264 fallback) encoder input surface and mux the result to a new MP4.
  *
- * No ffmpeg needed. Audio is intentionally dropped (the camera writes LPCM 'twos' which Android
- * MediaExtractor cannot feed into MediaCodec, and a silent motion photo plays fine).
+ * No ffmpeg needed. The camera's LPCM ('twos', 16-bit big-endian) audio track is re-encoded to
+ * AAC-LC (see LiveAudioTranscoder) and interleaved into the same MP4, so the clip keeps its sound.
  */
 object LivePhotoTranscoder {
     data class Outcome(
@@ -25,7 +25,8 @@ object LivePhotoTranscoder {
         val rotation: Int = 0,
         val inBytes: Long = 0,
         val outBytes: Long = 0,
-        val message: String = ""
+        val message: String = "",
+        val audio: Boolean = false
     )
 
     private const val TIMEOUT_US = 10_000L
@@ -62,11 +63,17 @@ object LivePhotoTranscoder {
         } else {
             listOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_VIDEO_HEVC)
         }
+        // Encode the audio track once; it is identical for every codec/fps retry below.
+        val audio = try {
+            LiveAudioTranscoder.encodeToAac(src)
+        } catch (_: Exception) {
+            null
+        }
         var lastErr = ""
         for (mime in mimes) {
             for (fps in fpsCandidates) {
                 try {
-                    val oc = runPipeline(src, dst, probe, mime, fps, bitrate, onProgress)
+                    val oc = runPipeline(src, dst, probe, mime, fps, bitrate, audio, onProgress)
                     if (oc.ok) {
                         try {
                             onProgress?.invoke(100)
@@ -118,6 +125,7 @@ object LivePhotoTranscoder {
         encMime: String,
         encFps: Int,
         bitrate: Int,
+        audio: LiveAudioTranscoder.Encoded? = null,
         onProgress: ((Int) -> Unit)? = null
     ): Outcome {
         val extractor = MediaExtractor()
@@ -171,6 +179,22 @@ object LivePhotoTranscoder {
 
             val info = MediaCodec.BufferInfo()
             var muxTrack = -1
+            var audioTrack = -1
+            var audioNext = 0
+            val audioCount = if (audio != null && audio.samples.isNotEmpty()) audio.samples.size else 0
+            val audioInfo = MediaCodec.BufferInfo()
+
+            fun writeAudioUpTo(limitUs: Long) {
+                val a = audio ?: return
+                if (!muxerStarted || audioTrack < 0) return
+                while (audioNext < audioCount && a.samples[audioNext].ptsUs <= limitUs) {
+                    val s = a.samples[audioNext]
+                    audioInfo.set(0, s.data.size, s.ptsUs, s.flags)
+                    mx.writeSampleData(audioTrack, java.nio.ByteBuffer.wrap(s.data), audioInfo)
+                    audioNext++
+                }
+            }
+
             var inputDone = false
             var decoderDone = false
             var encoderDone = false
@@ -232,6 +256,13 @@ object LivePhotoTranscoder {
                 val encIdx = enc.dequeueOutputBuffer(info, TIMEOUT_US)
                 if (encIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     if (!muxerStarted) {
+                        if (audioCount > 0) {
+                            try {
+                                audioTrack = mx.addTrack(audio!!.format)
+                            } catch (_: Exception) {
+                                audioTrack = -1
+                            }
+                        }
                         muxTrack = mx.addTrack(enc.outputFormat)
                         mx.start()
                         muxerStarted = true
@@ -240,6 +271,7 @@ object LivePhotoTranscoder {
                     val ob = enc.getOutputBuffer(encIdx)
                     val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                     if (ob != null && !isConfig && info.size > 0 && muxerStarted) {
+                        writeAudioUpTo(info.presentationTimeUs)
                         ob.position(info.offset)
                         ob.limit(info.offset + info.size)
                         mx.writeSampleData(muxTrack, ob, info)
@@ -251,6 +283,11 @@ object LivePhotoTranscoder {
                 }
             }
             if (muxerStarted) {
+                try {
+                    // flush whatever audio frames were not requested by the last video pts
+                    writeAudioUpTo(Long.MAX_VALUE)
+                } catch (_: Exception) {
+                }
                 mx.stop()
                 muxerStarted = false
             }
@@ -264,7 +301,8 @@ object LivePhotoTranscoder {
                 fps = encFps,
                 rotation = probe.rotation,
                 inBytes = src.length(),
-                outBytes = outBytes
+                outBytes = outBytes,
+                audio = audioCount > 0 && audioNext > 0
             )
         } finally {
             if (muxerStarted) {
