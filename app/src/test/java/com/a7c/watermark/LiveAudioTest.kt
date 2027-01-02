@@ -39,8 +39,8 @@ class LiveAudioTest {
         return e
     }
 
-    /** Builds a minimal MP4 with one 'soun' trak: twos PCM, 2 chunks x 2 samples x 4 bytes. */
-    private fun buildMp4(rate: Int = 48000): ByteArray {
+    /** Builds a minimal MP4 with one 'soun' trak: twos PCM (or [fourcc]), 2 chunks x 2 samples x 4 bytes. */
+    private fun buildMp4(rate: Int = 48000, fourcc: String = "twos"): ByteArray {
         val ftyp = box("ftyp", "isom".toByteArray(), be32(0), "mp42".toByteArray())
         val data = ByteArray(16) { (0x10 + it).toByte() }
         val mdat = box("mdat", data)
@@ -54,7 +54,7 @@ class LiveAudioTest {
         val stsdPayload = ByteArrayOutputStream().apply {
             write(ByteArray(4))
             write(be32(1))
-            write(audioSampleEntry("twos", 2, 16, rate))
+            write(audioSampleEntry(fourcc, 2, 16, rate))
         }.toByteArray()
         val stsd = box("stsd", stsdPayload)
 
@@ -114,5 +114,66 @@ class LiveAudioTest {
         val f = tmp.newFile("b.mp4")
         f.writeBytes(box("ftyp", "isom".toByteArray(), be32(0)))
         assertNull(LiveAudioTranscoder.pcmLayoutForTest(f))
+    }
+
+    @Test
+    fun nonPcmAudioEntryIsIgnored() {
+        // An AAC sample entry ('mp4a') must never be fed to the PCM->AAC path as if it were raw PCM.
+        val f = tmp.newFile("c.mp4")
+        f.writeBytes(buildMp4(fourcc = "mp4a"))
+        assertNull(LiveAudioTranscoder.pcmLayoutForTest(f))
+    }
+
+    private fun visualSampleEntry(fourcc: String): ByteArray {
+        val e = ByteArray(86)
+        ByteBuffer.wrap(e).putInt(86).put(fourcc.toByteArray(Charsets.US_ASCII))
+        return e
+    }
+
+    /** Minimal MP4 with one 'vide' trak whose stsd sample entry uses [fourcc]. */
+    private fun buildVideoMp4(fourcc: String): ByteArray {
+        val ftyp = box("ftyp", "isom".toByteArray(), be32(0), "mp42".toByteArray())
+        val hdlrPayload = ByteArray(28)
+        "vide".toByteArray().copyInto(hdlrPayload, 8)
+        val hdlr = box("hdlr", hdlrPayload)
+        val stsdPayload = ByteArrayOutputStream().apply {
+            write(ByteArray(4))
+            write(be32(1))
+            write(visualSampleEntry(fourcc))
+        }.toByteArray()
+        val stsd = box("stsd", stsdPayload)
+        val stbl = box("stbl", stsd)
+        val mdia = box("mdia", hdlr, box("minf", stbl))
+        val trak = box("trak", mdia)
+        val moov = box("moov", trak)
+        return ByteArrayOutputStream().apply {
+            write(ftyp)
+            write(moov)
+        }.toByteArray()
+    }
+
+    @Test
+    fun detectsHevcVideoFourcc() {
+        val f = tmp.newFile("v1.mp4")
+        f.writeBytes(buildVideoMp4("hvc1"))
+        assertEquals("hvc1", Mp4Codec.videoFourcc(f))
+        assertEquals("HEVC", Mp4Codec.videoCodec(f))
+    }
+
+    @Test
+    fun detectsHev1AsHevcAndAvc1AsH264() {
+        val f1 = tmp.newFile("v2.mp4")
+        f1.writeBytes(buildVideoMp4("hev1"))
+        assertEquals("HEVC", Mp4Codec.videoCodec(f1))
+        val f2 = tmp.newFile("v3.mp4")
+        f2.writeBytes(buildVideoMp4("avc1"))
+        assertEquals("H.264", Mp4Codec.videoCodec(f2))
+    }
+
+    @Test
+    fun audioOnlyMp4HasNoVideoCodec() {
+        val f = tmp.newFile("v4.mp4")
+        f.writeBytes(buildMp4())
+        assertNull(Mp4Codec.videoCodec(f))
     }
 }

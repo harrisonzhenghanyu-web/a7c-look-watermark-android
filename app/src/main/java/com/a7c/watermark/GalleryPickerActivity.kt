@@ -769,15 +769,22 @@ class GalleryPickerActivity : AppCompatActivity() {
         }
     }
 
-    private data class LiveExportSummary(val ok: Boolean, val inBytes: Long, val outBytes: Long, val note: String)
+    private data class LiveExportSummary(
+        val ok: Boolean,
+        val inBytes: Long,
+        val outBytes: Long,
+        val note: String,
+        val remuxed: Boolean = false
+    )
 
     private fun fmtMb(bytes: Long): String = String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0)
 
     /**
      * Rebuild an LVxxxxx.JPG into [outUri]: the cover JPEG stays byte-for-byte, the appended MP4
-     * is replaced by its HEVC transcode (when it got smaller) and the XMP MicroVideoOffset is
-     * rewritten to the new MP4 size. Everything is streamed; the 40-80 MB source is never loaded
-     * into memory.
+     * is replaced by its optimized version (when it got smaller) and the XMP MicroVideoOffset is
+     * rewritten to the new MP4 size. Already-HEVC clips are remuxed bit-exact (audio PCM→AAC,
+     * rtmd dropped); H.264 clips are transcoded to HEVC by LivePhotoTranscoder. Everything is
+     * streamed; the 40-80 MB source is never loaded into memory.
      */
     private fun exportLiveEntry(
         e: GalleryEntry,
@@ -802,13 +809,16 @@ class GalleryPickerActivity : AppCompatActivity() {
 
             var mp4File = srcMp4
             var note = "原视频"
+            var remuxed = false
             if (transcode) {
                 val oc = LivePhotoTranscoder.transcode(srcMp4, outMp4, onProgress = onProgress)
                 if (oc.ok && outMp4.length() > 0 && outMp4.length() < srcMp4.length()) {
                     mp4File = outMp4
-                    note = "${oc.codec} ${oc.fps}fps" + if (oc.audio) "+AAC" else "（无音轨）"
+                    remuxed = oc.remuxed
+                    note = (if (oc.remuxed) "HEVC 直拷 ${oc.fps}fps" else "${oc.codec} ${oc.fps}fps") +
+                        if (oc.audio) "+AAC" else "（无音轨）"
                 } else {
-                    note = "转码未生效: ${oc.message}"
+                    note = "压缩未生效: ${oc.message}"
                 }
             }
             val newMp4Size = mp4File.length()
@@ -831,7 +841,7 @@ class GalleryPickerActivity : AppCompatActivity() {
             if (written != expected) {
                 return LiveExportSummary(false, totalSize, written, "回封大小不符 $written/$expected")
             }
-            return LiveExportSummary(true, totalSize, expected, note)
+            return LiveExportSummary(true, totalSize, expected, note, remuxed)
         } finally {
             srcMp4.delete()
             outMp4.delete()
@@ -857,8 +867,10 @@ class GalleryPickerActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("检测到 ${liveSel.size} 张 Live 图")
             .setMessage(
-                "是否在导出时把内嵌视频转码压缩为 HEVC？\n\n" +
-                    "「压缩导出」：转码后体积约缩小 80–95%（原 ${fmtMb(liveMb)}），画质略有损失，声音会转为 AAC 保留。\n" +
+                "是否在导出时压缩内嵌视频？（自动识别编码）\n\n" +
+                    "· 机内已是 HEVC：仅压缩，不重新编码视频（画质无损），丢多余元数据轨、声音转 AAC。\n" +
+                    "· 机内是 H.264：转码为 HEVC，体积约缩小 80–95%，画质略有损失、声音转 AAC 保留。\n\n" +
+                    "原 ${fmtMb(liveMb)}。\n" +
                     "「原样保存」：保持相机原始文件大小。"
             )
             .setPositiveButton("压缩导出") { _, _ ->
@@ -970,6 +982,8 @@ class GalleryPickerActivity : AppCompatActivity() {
             val failures = mutableListOf<String>()
             val renames = mutableListOf<String>()
             var liveDone = 0
+            var liveRemux = 0
+            var liveReenc = 0
             var liveFail = 0
             var liveIn = 0L
             var liveOut = 0L
@@ -990,19 +1004,19 @@ class GalleryPickerActivity : AppCompatActivity() {
                             if (uriNow != null) {
                                 var wrote = false
                                 if (e.isLive && !e.isWifi && liveTranscode) {
-                                    runOnUiThread { pd.update(i, sel.size, e.name, "转码 HEVC", 0f) }
+                                    runOnUiThread { pd.update(i, sel.size, e.name, "压缩视频", 0f) }
                                     try {
                                         val r = exportLiveEntry(e, uriNow, true) { pct ->
-                                            runOnUiThread { pd.update(i, sel.size, e.name, "转码 HEVC", pct / 100f) }
+                                            runOnUiThread { pd.update(i, sel.size, e.name, "压缩视频", pct / 100f) }
                                         }
                                         if (r.ok) {
                                             liveSummary = r
                                             wrote = true
                                         } else {
-                                            failReason = "转码导出失败: ${r.note}"
+                                            failReason = "压缩导出失败: ${r.note}"
                                         }
                                     } catch (ex: Exception) {
-                                        failReason = "转码导出异常: ${ex.javaClass.simpleName}: ${ex.message}"
+                                        failReason = "压缩导出异常: ${ex.javaClass.simpleName}: ${ex.message}"
                                     }
                                 }
                                 if (!wrote) {
@@ -1072,6 +1086,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                             liveDone++
                             liveIn += it.inBytes
                             liveOut += it.outBytes
+                            if (it.remuxed) liveRemux++ else liveReenc++
                         }
                         if (ok && e.isLive && !e.isWifi && liveTranscode && liveSummary == null) liveFail++
                         runOnUiThread { pd.update(i + 1, sel.size, e.name, if (ok) "完成" else "失败，已跳过", 1f) }
@@ -1087,8 +1102,17 @@ class GalleryPickerActivity : AppCompatActivity() {
                 progressDialog = null
                 binding.progressBar.visibility = View.GONE
                 val liveNote = buildString {
-                    if (liveDone > 0) append("，其中 Live 转码 $liveDone 张（${fmtMb(liveIn)}→${fmtMb(liveOut)}）")
-                    if (liveFail > 0) append("，$liveFail 张 Live 转码失败已原样保存")
+                    if (liveDone > 0) {
+                        val mix = buildString {
+                            if (liveRemux > 0) append("HEVC 直拷 $liveRemux 张")
+                            if (liveReenc > 0) {
+                                if (isNotEmpty()) append("、")
+                                append("转码 HEVC $liveReenc 张")
+                            }
+                        }
+                        append("，其中 Live 压缩 $liveDone 张（$mix，${fmtMb(liveIn)}→${fmtMb(liveOut)}）")
+                    }
+                    if (liveFail > 0) append("，$liveFail 张 Live 压缩失败已原样保存")
                     if (renames.isNotEmpty()) append("，${renames.size} 张重名另存为（${renames.first()}${if (renames.size > 1) " 等" else ""}）")
                 }
                 Toast.makeText(

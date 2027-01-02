@@ -28,6 +28,9 @@ object LiveAudioTranscoder {
     private const val MAX_WALL_MS = 30_000L
     private const val MAX_SAMPLES = 8_000_000
 
+    /** Sample-entry fourccs that really are uncompressed PCM; anything else (mp4a, ...) is skipped. */
+    private val PCM_FOURCCS = setOf("twos", "sowt", "raw ", "lpcm", "in24", "in32", "fl32", "fl64")
+
     private class Chunk(val offset: Long, val size: Long)
 
     private class PcmTrack(
@@ -171,6 +174,62 @@ object LiveAudioTranscoder {
         }
     }
 
+    /**
+     * Audio for the muxer: PCM ('twos' etc.) is re-encoded to AAC-LC; if the camera already wrote
+     * an AAC track (in-camera HEVC clips may), its samples are copied through untouched so no
+     * sound is lost. Returns null when there is no usable audio at all.
+     */
+    fun encodeAudio(src: File, bitRate: Int = 128_000): Encoded? {
+        encodeToAac(src, bitRate)?.let { return it }
+        return copyCompressedAudio(src)
+    }
+
+    /** Copy-through of an already compressed (AAC) audio track, used by the HEVC remux path. */
+    private fun copyCompressedAudio(src: File): Encoded? {
+        val ex = android.media.MediaExtractor()
+        try {
+            ex.setDataSource(src.absolutePath)
+            val idx = (0 until ex.trackCount).firstOrNull { i ->
+                val m = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: ""
+                m == MediaFormat.MIMETYPE_AUDIO_AAC || m == "audio/mp4a-latm"
+            } ?: return null
+            val fmt = ex.getTrackFormat(idx)
+            val capHint = if (fmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                fmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+            } else 0
+            val cap = capHint.coerceIn(64 * 1024, 8 * 1024 * 1024)
+            val buf = ByteBuffer.allocateDirect(cap)
+            ex.selectTrack(idx)
+            val samples = ArrayList<Sample>()
+            var lastPts = -1L
+            while (true) {
+                buf.clear()
+                val n = ex.readSampleData(buf, 0)
+                if (n <= 0) break
+                buf.position(0)
+                buf.limit(n)
+                val data = ByteArray(n)
+                buf.get(data)
+                val pts = ex.sampleTime.coerceAtLeast(0L).let { if (it > lastPts) it else lastPts + 1 }
+                lastPts = pts
+                val flags = if ((ex.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                    MediaCodec.BUFFER_FLAG_KEY_FRAME
+                } else 0
+                samples += Sample(pts, flags, data)
+                ex.advance()
+            }
+            if (samples.isEmpty()) return null
+            return Encoded(fmt, samples)
+        } catch (_: Exception) {
+            return null
+        } finally {
+            try {
+                ex.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     /** Visible for unit tests: sample-entry fourcc + ordered PCM chunks (offset, size). */
     internal fun pcmLayoutForTest(src: File): Pair<String, List<Pair<Long, Long>>>? {
         val raf = RandomAccessFile(src, "r")
@@ -301,6 +360,7 @@ object LiveAudioTranscoder {
         val pos = stsd.first + 8
         if (pos + 36 > stsd.second) return null
         val fourcc = String(d, pos + 4, 4, Charsets.ISO_8859_1)
+        if (fourcc !in PCM_FOURCCS) return null
         val channels = u16(d, pos + 24)
         val bits = u16(d, pos + 26)
         val sampleRate = (u32(d, pos + 32) ushr 16).toInt()
