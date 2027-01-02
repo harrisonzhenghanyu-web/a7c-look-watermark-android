@@ -35,8 +35,14 @@ object LivePhotoTranscoder {
      * @param src MP4 file extracted from an LV container
      * @param dst output MP4 file (overwritten)
      * @param preferHevc try HEVC first (falls back to AVC when no HEVC encoder is usable)
+     * @param onProgress optional 0..100 progress (called from the worker thread)
      */
-    fun transcode(src: File, dst: File, preferHevc: Boolean = true): Outcome {
+    fun transcode(
+        src: File,
+        dst: File,
+        preferHevc: Boolean = true,
+        onProgress: ((Int) -> Unit)? = null
+    ): Outcome {
         val inBytes = src.length()
         val probe = try {
             probe(src)
@@ -60,8 +66,14 @@ object LivePhotoTranscoder {
         for (mime in mimes) {
             for (fps in fpsCandidates) {
                 try {
-                    val oc = runPipeline(src, dst, probe, mime, fps, bitrate)
-                    if (oc.ok) return oc
+                    val oc = runPipeline(src, dst, probe, mime, fps, bitrate, onProgress)
+                    if (oc.ok) {
+                        try {
+                            onProgress?.invoke(100)
+                        } catch (_: Exception) {
+                        }
+                        return oc
+                    }
                     lastErr = oc.message
                 } catch (e: Exception) {
                     lastErr = e.message ?: e.javaClass.simpleName
@@ -99,7 +111,15 @@ object LivePhotoTranscoder {
         }
     }
 
-    private fun runPipeline(src: File, dst: File, probe: Probe, encMime: String, encFps: Int, bitrate: Int): Outcome {
+    private fun runPipeline(
+        src: File,
+        dst: File,
+        probe: Probe,
+        encMime: String,
+        encFps: Int,
+        bitrate: Int,
+        onProgress: ((Int) -> Unit)? = null
+    ): Outcome {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         var encoder: MediaCodec? = null
@@ -155,6 +175,9 @@ object LivePhotoTranscoder {
             var decoderDone = false
             var encoderDone = false
             val wall0 = SystemClock.elapsedRealtime()
+            var lastPct = -1
+            var lastPctAt = 0L
+            val durUs = probe.durationUs
 
             while (!encoderDone) {
                 if (SystemClock.elapsedRealtime() - wall0 > MAX_WALL_MS) {
@@ -174,8 +197,21 @@ object LivePhotoTranscoder {
                                 dec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                 inputDone = true
                             } else {
-                                dec.queueInputBuffer(inIdx, 0, size, extractor.sampleTime, 0)
+                                val sampleUs = extractor.sampleTime
+                                dec.queueInputBuffer(inIdx, 0, size, sampleUs, 0)
                                 extractor.advance()
+                                if (onProgress != null && durUs > 0 && sampleUs >= 0) {
+                                    val pct = ((sampleUs * 100L) / durUs).toInt().coerceIn(0, 99)
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (pct > lastPct && (pct - lastPct >= 2 || now - lastPctAt >= 120)) {
+                                        lastPct = pct
+                                        lastPctAt = now
+                                        try {
+                                            onProgress.invoke(pct)
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

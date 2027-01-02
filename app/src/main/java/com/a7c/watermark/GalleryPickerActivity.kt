@@ -21,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.documentfile.provider.DocumentFile
@@ -79,6 +80,8 @@ class GalleryPickerActivity : AppCompatActivity() {
     private var headJob: Job? = null
     private lateinit var adapter: ThumbAdapter
     private var savedNames = mutableSetOf<String>()
+    private var exporting = false
+    private var progressDialog: ExportProgressDialog? = null
     private var fallbackEvents = listOf<LookEvent>()
 
     private val openSdTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -775,7 +778,12 @@ class GalleryPickerActivity : AppCompatActivity() {
      * rewritten to the new MP4 size. Everything is streamed; the 40-80 MB source is never loaded
      * into memory.
      */
-    private fun exportLiveEntry(e: GalleryEntry, outUri: Uri, transcode: Boolean): LiveExportSummary {
+    private fun exportLiveEntry(
+        e: GalleryEntry,
+        outUri: Uri,
+        transcode: Boolean,
+        onProgress: ((Int) -> Unit)? = null
+    ): LiveExportSummary {
         val uri = e.sdUri ?: return LiveExportSummary(false, 0, 0, "no uri")
         val totalSize = e.sizeBytes
         val head = readFirstBytes(uri, 65536)
@@ -794,7 +802,7 @@ class GalleryPickerActivity : AppCompatActivity() {
             var mp4File = srcMp4
             var note = "原视频"
             if (transcode) {
-                val oc = LivePhotoTranscoder.transcode(srcMp4, outMp4)
+                val oc = LivePhotoTranscoder.transcode(srcMp4, outMp4, onProgress = onProgress)
                 if (oc.ok && outMp4.length() > 0 && outMp4.length() < srcMp4.length()) {
                     mp4File = outMp4
                     note = "${oc.codec} ${oc.fps}fps"
@@ -830,12 +838,46 @@ class GalleryPickerActivity : AppCompatActivity() {
             Toast.makeText(this, "请先勾选要保存的照片", Toast.LENGTH_SHORT).show()
             return
         }
+        if (exporting) {
+            Toast.makeText(this, "正在导出，请稍候…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val liveSel = sel.filter { it.isLive }
+        if (liveSel.isEmpty()) {
+            startSaveOriginals(sel, AppState.getLiveTranscode(this))
+            return
+        }
+        val liveMb = liveSel.sumOf { it.sizeBytes }
+        AlertDialog.Builder(this)
+            .setTitle("检测到 ${liveSel.size} 张 Live 图")
+            .setMessage(
+                "是否在导出时把内嵌视频转码压缩为 HEVC？\n\n" +
+                    "「压缩导出」：转码后体积约缩小 80–95%（原 ${fmtMb(liveMb)}），会去掉音轨、画质略有损失。\n" +
+                    "「原样保存」：保持相机原始文件大小。"
+            )
+            .setPositiveButton("压缩导出") { _, _ ->
+                AppState.setLiveTranscode(this, true)
+                startSaveOriginals(sel, true)
+            }
+            .setNeutralButton("原样保存") { _, _ ->
+                AppState.setLiveTranscode(this, false)
+                startSaveOriginals(sel, false)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun startSaveOriginals(sel: List<GalleryEntry>, liveTranscode: Boolean) {
         val host = AppState.getWifiHost(this)
-        val liveTranscode = AppState.getLiveTranscode(this)
+        exporting = true
         binding.progressBar.visibility = View.VISIBLE
         binding.progressBar.isIndeterminate = false
         binding.progressBar.max = sel.size
         binding.progressBar.progress = 0
+        val pd = ExportProgressDialog(this)
+        progressDialog = pd
+        pd.show()
+        pd.update(0, sel.size, sel.first().name, "准备中…", 0f)
 
         lifecycleScope.launch {
             val savedList = mutableListOf<String>()
@@ -843,72 +885,99 @@ class GalleryPickerActivity : AppCompatActivity() {
             var liveFail = 0
             var liveIn = 0L
             var liveOut = 0L
-            withContext(Dispatchers.IO) {
-                for ((i, e) in sel.withIndex()) {
-                    var liveSummary: LiveExportSummary? = null
-                    val ok = try {
-                        val cv = ContentValues().apply {
-                            put(MediaStore.Images.Media.DISPLAY_NAME, e.name)
-                            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                            if (Build.VERSION.SDK_INT >= 29) {
-                                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/A7C原图")
+            try {
+                withContext(Dispatchers.IO) {
+                    for ((i, e) in sel.withIndex()) {
+                        runOnUiThread { pd.update(i, sel.size, e.name, "准备中…", 0f) }
+                        var liveSummary: LiveExportSummary? = null
+                        val ok = try {
+                            val cv = ContentValues().apply {
+                                put(MediaStore.Images.Media.DISPLAY_NAME, e.name)
+                                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                                if (Build.VERSION.SDK_INT >= 29) {
+                                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/A7C原图")
+                                }
                             }
+                            val outUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                            if (outUri != null) {
+                                var wrote = false
+                                if (e.isLive && !e.isWifi && liveTranscode) {
+                                    try {
+                                        val r = exportLiveEntry(e, outUri, true) { pct ->
+                                            runOnUiThread { pd.update(i, sel.size, e.name, "转码 HEVC", pct / 100f) }
+                                        }
+                                        if (r.ok) {
+                                            liveSummary = r
+                                            wrote = true
+                                        }
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                                if (!wrote) {
+                                    // plain byte-for-byte copy (non-live originals, or Live fallback)
+                                    runOnUiThread {
+                                        pd.update(
+                                            i, sel.size, e.name,
+                                            if (e.isLive) "写入相册（原样保存）" else "写入相册", 0.35f
+                                        )
+                                    }
+                                    contentResolver.openOutputStream(outUri)?.use { out ->
+                                        if (e.isWifi) {
+                                            val f = downloadWifiOriginal(host, e)
+                                            if (f != null) f.inputStream().use { it.copyTo(out) } else throw Exception("dl fail")
+                                        } else {
+                                            e.sdUri?.let { su -> contentResolver.openInputStream(su)?.use { it.copyTo(out) } }
+                                        }
+                                    }
+                                    runOnUiThread { pd.update(i, sel.size, e.name, "写入相册", 0.9f) }
+                                }
+                                true
+                            } else false
+                        } catch (_: Exception) {
+                            false
                         }
-                        val outUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                        if (outUri != null) {
-                            var wrote = false
-                            if (e.isLive && !e.isWifi && liveTranscode) {
-                                try {
-                                    val r = exportLiveEntry(e, outUri, true)
-                                    if (r.ok) {
-                                        liveSummary = r
-                                        wrote = true
-                                    }
-                                } catch (_: Exception) {
-                                }
-                            }
-                            if (!wrote) {
-                                // plain byte-for-byte copy (non-live originals, or Live fallback)
-                                contentResolver.openOutputStream(outUri)?.use { out ->
-                                    if (e.isWifi) {
-                                        val f = downloadWifiOriginal(host, e)
-                                        if (f != null) f.inputStream().use { it.copyTo(out) } else throw Exception("dl fail")
-                                    } else {
-                                        e.sdUri?.let { su -> contentResolver.openInputStream(su)?.use { it.copyTo(out) } }
-                                    }
-                                }
-                            }
-                            true
-                        } else false
-                    } catch (_: Exception) {
-                        false
-                    }
-                    if (ok) savedList += e.name
-                    liveSummary?.let {
-                        liveDone++
-                        liveIn += it.inBytes
-                        liveOut += it.outBytes
-                    }
-                    if (ok && e.isLive && !e.isWifi && liveTranscode && liveSummary == null) liveFail++
-                    withContext(Dispatchers.Main) {
-                        binding.progressBar.progress = i + 1
+                        if (ok) savedList += e.name
+                        liveSummary?.let {
+                            liveDone++
+                            liveIn += it.inBytes
+                            liveOut += it.outBytes
+                        }
+                        if (ok && e.isLive && !e.isWifi && liveTranscode && liveSummary == null) liveFail++
+                        runOnUiThread { pd.update(i + 1, sel.size, e.name, if (ok) "完成" else "失败，已跳过", 1f) }
+                        withContext(Dispatchers.Main) {
+                            binding.progressBar.progress = i + 1
+                        }
                     }
                 }
+                AppState.markSaved(this@GalleryPickerActivity, savedList)
+                savedNames = AppState.getSavedNames(this@GalleryPickerActivity)
+                adapter.notifyDataSetChanged()
+                pd.dismiss()
+                progressDialog = null
+                binding.progressBar.visibility = View.GONE
+                val liveNote = buildString {
+                    if (liveDone > 0) append("，其中 Live 转码 $liveDone 张（${fmtMb(liveIn)}→${fmtMb(liveOut)}）")
+                    if (liveFail > 0) append("，$liveFail 张 Live 转码失败已原样保存")
+                }
+                Toast.makeText(
+                    this@GalleryPickerActivity,
+                    "已保存 ${savedList.size}/${sel.size} 张原图至 Pictures/A7C原图$liveNote",
+                    Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                pd.dismiss()
+                progressDialog = null
+                binding.progressBar.visibility = View.GONE
+                exporting = false
             }
-            AppState.markSaved(this@GalleryPickerActivity, savedList)
-            savedNames = AppState.getSavedNames(this@GalleryPickerActivity)
-            binding.progressBar.visibility = View.GONE
-            adapter.notifyDataSetChanged()
-            val liveNote = buildString {
-                if (liveDone > 0) append("，其中 Live 转码 $liveDone 张（${fmtMb(liveIn)}→${fmtMb(liveOut)}）")
-                if (liveFail > 0) append("，$liveFail 张 Live 转码失败已原样保存")
-            }
-            Toast.makeText(
-                this@GalleryPickerActivity,
-                "已保存 ${savedList.size}/${sel.size} 张原图至 Pictures/A7C原图$liveNote",
-                Toast.LENGTH_LONG
-            ).show()
         }
+    }
+
+    override fun onDestroy() {
+        progressDialog?.dismiss()
+        progressDialog = null
+        exporting = false
+        super.onDestroy()
     }
 
     private fun sendSelectedToWatermark() {
