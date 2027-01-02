@@ -1,22 +1,18 @@
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
 }
 
 android {
     namespace = "com.a7c.watermark"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 1
-        }
-    }
-    buildToolsVersion = "37.0.0"
+    compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.a7c.watermark.live"
+        applicationId = "com.a7c.watermark"
         minSdk = 26
         targetSdk = 34
-        versionCode = 16
-        versionName = "3.5.0-live8"
+        versionCode = 8
+        versionName = "3.5.0"
     }
 
     buildTypes {
@@ -34,6 +30,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    kotlinOptions {
+        jvmTarget = "17"
+    }
 
     buildFeatures {
         viewBinding = true
