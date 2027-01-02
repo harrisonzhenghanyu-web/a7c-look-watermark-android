@@ -51,7 +51,7 @@ data class GalleryEntry(
     val isWifi: Boolean,
     val wifiDir: String = "100MSDCF",
     val sdUri: Uri? = null,
-    val isLive: Boolean = false,
+    var isLive: Boolean = false,
     var thumbFile: File? = null,
     var meta: PhotoMeta? = null,
     var lookEvent: LookEvent? = null,
@@ -215,6 +215,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                                             sizeBytes = sz,
                                             isWifi = true,
                                             wifiDir = dir,
+                                            isLive = LivePhoto.isLiveName(nm) || LivePhoto.isLiveDir(dir),
                                             thumbFile = thumb.takeIf { it.exists() && it.length() > 0 }
                                         )
                                     }
@@ -314,7 +315,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                         isWifi = false,
                         wifiDir = subName,
                         sdUri = f.uri,
-                        isLive = LivePhoto.isLiveDir(subName),
+                        isLive = LivePhoto.isLiveDir(subName) || LivePhoto.isLiveName(nm),
                         thumbFile = thumb.takeIf { it.exists() && it.length() > 0 }
                     )
                 }.sortedWith(compareByDescending<GalleryEntry> { it.wifiDir }.thenByDescending { it.name })
@@ -366,6 +367,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                             File(cacheDir, "sd_thumbs/${entry.wifiDir}_${entry.name}_${entry.sizeBytes}.jpg")
                         }
                         val info = ExifHeadParser.parseAndCacheThumb(headBytes, entry.name, outFile)
+                        if (!entry.isLive && LivePhoto.headLooksLive(headBytes)) entry.isLive = true
                         val fixedMeta = info.meta.copy(uri = entry.sdUri ?: Uri.EMPTY)
                         var ev = info.lookEvent
                         var st = info.status
@@ -395,6 +397,23 @@ class GalleryPickerActivity : AppCompatActivity() {
                                         rot.recycle()
                                         entry.thumbFile = outFile
                                     }
+                                }
+                            } catch (_: Exception) {
+                            }
+                        } else if (entry.isWifi) {
+                            // Wi-Fi fallback (live containers / JPEGs without an EXIF thumbnail):
+                            // decode the JPEG prefix already fetched by /api/head (truncated JPEGs
+                            // decode partially, which is plenty for a grid thumbnail).
+                            try {
+                                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                                val bmp = BitmapFactory.decodeByteArray(headBytes, 0, headBytes.size, opts)
+                                if (bmp != null) {
+                                    outFile.parentFile?.mkdirs()
+                                    FileOutputStream(outFile).use { fos ->
+                                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, fos)
+                                    }
+                                    bmp.recycle()
+                                    entry.thumbFile = outFile
                                 }
                             } catch (_: Exception) {
                             }
@@ -621,7 +640,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                 ivPhoto.setImageBitmap(BitmapFactory.decodeFile(it.absolutePath))
             }
             tvSource.text = entry.status.ifBlank { "EXIF 读取中" }
-            tvLook.text = if (entry.isLive) "LivePhoto · 导出时转码" else entry.filterLabel()
+            tvLook.text = if (entry.isLive) "LivePhoto · 导出时压缩" else entry.filterLabel()
             val ev = entry.lookEvent
             tvSub.text = if (ev != null) "强度 ${ev.strength}%  ·  槽位 #${ev.slot}" else ""
             val m = entry.meta
@@ -708,11 +727,14 @@ class GalleryPickerActivity : AppCompatActivity() {
             name != "."
     }
 
-    private fun completeOriginal(file: File, bytes: Long): Boolean {
+    private fun completeOriginal(file: File, bytes: Long, live: Boolean = false): Boolean {
         if (bytes < 4 || !file.isFile || file.length() != bytes) return false
         return try {
             java.io.RandomAccessFile(file, "r").use {
                 if (it.readUnsignedShort() != 0xffd8) return false
+                // Live containers are  FFD8 ... FFD9 | MP4  — they do not end with FFD9, so only
+                // the JPEG SOI marker + exact length can be verified for them.
+                if (live) return true
                 it.seek(bytes - 2)
                 it.readUnsignedShort() == 0xffd9
             }
@@ -728,7 +750,7 @@ class GalleryPickerActivity : AppCompatActivity() {
             val dir = File(cacheDir, "wifi_photos_v3/$originalSession/${entry.wifiDir}/${entry.sizeBytes}")
             if (!dir.mkdirs() && !dir.isDirectory) return null
             val dst = File(dir, entry.name)
-            verifiedLengths[dst]?.let { if (completeOriginal(dst, it)) return dst }
+            verifiedLengths[dst]?.let { if (completeOriginal(dst, it, entry.isLive)) return dst }
             val encName = URLEncoder.encode(entry.name, "UTF-8")
             val encDir = URLEncoder.encode(entry.wifiDir, "UTF-8")
             val url = URL("$host/api/photo?name=$encName&dir=$encDir")
@@ -748,7 +770,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                             val bytes = conn.inputStream.use { input ->
                                 FileOutputStream(tmp).use { out -> input.copyTo(out) }
                             }
-                            if (bytes != expected || !completeOriginal(tmp, expected)) return@repeat
+                            if (bytes != expected || !completeOriginal(tmp, expected, entry.isLive)) return@repeat
                             if (dst.exists()) dst.delete()
                             if (!tmp.renameTo(dst)) return null
                             verifiedLengths[dst] = bytes
@@ -786,22 +808,40 @@ class GalleryPickerActivity : AppCompatActivity() {
      * rtmd dropped); H.264 clips are transcoded to HEVC by LivePhotoTranscoder. Everything is
      * streamed; the 40-80 MB source is never loaded into memory.
      */
+    private fun readFileHead(file: File, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream(maxBytes)
+        val buf = ByteArray(8192)
+        file.inputStream().use { ins ->
+            while (out.size() < maxBytes) {
+                val want = minOf(buf.size, maxBytes - out.size())
+                val n = ins.read(buf, 0, want)
+                if (n <= 0) break
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toByteArray()
+    }
+
     private fun exportLiveEntry(
         e: GalleryEntry,
         outUri: Uri,
         transcode: Boolean,
+        localSrc: File? = null,
         onProgress: ((Int) -> Unit)? = null
     ): LiveExportSummary {
-        val uri = e.sdUri ?: return LiveExportSummary(false, 0, 0, "no uri")
-        val totalSize = e.sizeBytes
-        val head = readFirstBytes(uri, 65536)
+        val uri = e.sdUri
+        if (uri == null && localSrc == null) return LiveExportSummary(false, 0, 0, "no uri")
+        val totalSize = if (localSrc != null) localSrc.length() else e.sizeBytes
+        fun openSrc(): java.io.InputStream? =
+            if (localSrc != null) localSrc.inputStream() else uri?.let { contentResolver.openInputStream(it) }
+        val head = if (localSrc != null) readFileHead(localSrc, 65536) else readFirstBytes(uri!!, 65536)
         val layout = LivePhoto.parseHead(head, totalSize)
             ?: return LiveExportSummary(false, 0, 0, "非 Live 结构")
         val tmpDir = File(cacheDir, "live_tmp").apply { mkdirs() }
         val srcMp4 = File(tmpDir, "src_${System.nanoTime()}.mp4")
         val outMp4 = File(tmpDir, "out_${System.nanoTime()}.mp4")
         try {
-            contentResolver.openInputStream(uri)?.use { ins ->
+            openSrc()?.use { ins ->
                 FileOutputStream(srcMp4).use { fos ->
                     LivePhoto.copyRange(ins, layout.jpegLen, layout.mp4Size, fos)
                 }
@@ -832,7 +872,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                 out.write(xmp)
                 out.write(layout.keptLeadingSegments)
                 written += 2L + xmp.size + layout.keptLeadingSegments.size
-                contentResolver.openInputStream(uri)?.use { ins ->
+                openSrc()?.use { ins ->
                     written += LivePhoto.copyRange(ins, layout.bodyStart.toLong(), bodyLen, out)
                 } ?: return LiveExportSummary(false, 0, 0, "无法读取源文件")
                 written += mp4File.inputStream().use { it.copyTo(out, 1 shl 16) }
@@ -1003,10 +1043,20 @@ class GalleryPickerActivity : AppCompatActivity() {
                             val uriNow = outUri
                             if (uriNow != null) {
                                 var wrote = false
-                                if (e.isLive && !e.isWifi && liveTranscode) {
-                                    runOnUiThread { pd.update(i, sel.size, e.name, "压缩视频", 0f) }
+                                if (e.isLive && liveTranscode) {
+                                    runOnUiThread {
+                                        pd.update(
+                                            i, sel.size, e.name,
+                                            if (e.isWifi) "下载原图（Wi-Fi）" else "压缩视频", 0f
+                                        )
+                                    }
                                     try {
-                                        val r = exportLiveEntry(e, uriNow, true) { pct ->
+                                        val localSrc: File? = if (e.isWifi) {
+                                            downloadWifiOriginal(host, e)
+                                                ?: throw java.io.IOException("Wi-Fi 下载失败")
+                                        } else null
+                                        runOnUiThread { pd.update(i, sel.size, e.name, "压缩视频", 0f) }
+                                        val r = exportLiveEntry(e, uriNow, true, localSrc) { pct ->
                                             runOnUiThread { pd.update(i, sel.size, e.name, "压缩视频", pct / 100f) }
                                         }
                                         if (r.ok) {
@@ -1088,7 +1138,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                             liveOut += it.outBytes
                             if (it.remuxed) liveRemux++ else liveReenc++
                         }
-                        if (ok && e.isLive && !e.isWifi && liveTranscode && liveSummary == null) liveFail++
+                        if (ok && e.isLive && liveTranscode && liveSummary == null) liveFail++
                         runOnUiThread { pd.update(i + 1, sel.size, e.name, if (ok) "完成" else "失败，已跳过", 1f) }
                         withContext(Dispatchers.Main) {
                             binding.progressBar.progress = i + 1

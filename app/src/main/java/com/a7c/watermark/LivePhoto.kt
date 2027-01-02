@@ -17,6 +17,7 @@ import java.io.OutputStream
 object LivePhoto {
     private val OFFSET_RE = Regex("MicroVideoOffset=\"(\\d+)\"")
     private val LIVE_DIRS = setOf("LIVPHOTO", "LIVEPHOTO", "LIVEPHO")
+    private val LIVE_NAME_RE = Regex("^LV\\d{5}\\.jpe?g$", RegexOption.IGNORE_CASE)
     private val XMP_PREFIX = "http://ns.adobe.com/xap/1.0/\u0000".toByteArray(Charsets.US_ASCII)
     private const val MAX_OFFSET_SEARCH = 65536
 
@@ -31,6 +32,24 @@ object LivePhoto {
 
     fun isLiveDir(name: String?): Boolean =
         name != null && LIVE_DIRS.contains(name.trim().uppercase())
+
+    /**
+     * LivePhoto.mod names its containers LVxxxxx.JPG (8.3 safe). Newer mod builds write them into
+     * the camera's standard /DCIM/100MSDCF folder (so the camera's Wi-Fi photo server lists them),
+     * hence detection by file name in addition to the legacy LIVPHOTO folder name.
+     */
+    fun isLiveName(name: String?): Boolean = name != null && LIVE_NAME_RE.matches(name.trim())
+
+    /** True when the first bytes of a JPEG carry the MotionPhoto / MicroVideo XMP markers. */
+    fun headLooksLive(head: ByteArray): Boolean {
+        val n = minOf(head.size, MAX_OFFSET_SEARCH)
+        if (n < 16) return false
+        val text = String(head, 0, n, Charsets.ISO_8859_1)
+        return text.contains("GCamera:MicroVideo") ||
+            text.contains("MicroVideoOffset=") ||
+            text.contains("GCamera:MotionPhoto") ||
+            text.contains("Container:Directory")
+    }
 
     fun parseMp4Size(head: ByteArray): Long? {
         val n = minOf(head.size, MAX_OFFSET_SEARCH)
