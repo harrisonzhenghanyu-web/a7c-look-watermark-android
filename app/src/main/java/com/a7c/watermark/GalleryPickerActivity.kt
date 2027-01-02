@@ -840,6 +840,7 @@ class GalleryPickerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val savedList = mutableListOf<String>()
             var liveDone = 0
+            var liveFail = 0
             var liveIn = 0L
             var liveOut = 0L
             withContext(Dispatchers.IO) {
@@ -888,6 +889,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                         liveIn += it.inBytes
                         liveOut += it.outBytes
                     }
+                    if (ok && e.isLive && !e.isWifi && liveTranscode && liveSummary == null) liveFail++
                     withContext(Dispatchers.Main) {
                         binding.progressBar.progress = i + 1
                     }
@@ -897,7 +899,10 @@ class GalleryPickerActivity : AppCompatActivity() {
             savedNames = AppState.getSavedNames(this@GalleryPickerActivity)
             binding.progressBar.visibility = View.GONE
             adapter.notifyDataSetChanged()
-            val liveNote = if (liveDone > 0) "，其中 Live 转码 $liveDone 张（${fmtMb(liveIn)}→${fmtMb(liveOut)}）" else ""
+            val liveNote = buildString {
+                if (liveDone > 0) append("，其中 Live 转码 $liveDone 张（${fmtMb(liveIn)}→${fmtMb(liveOut)}）")
+                if (liveFail > 0) append("，$liveFail 张 Live 转码失败已原样保存")
+            }
             Toast.makeText(
                 this@GalleryPickerActivity,
                 "已保存 ${savedList.size}/${sel.size} 张原图至 Pictures/A7C原图$liveNote",
