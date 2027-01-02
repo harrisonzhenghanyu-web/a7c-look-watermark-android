@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -21,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.documentfile.provider.DocumentFile
@@ -49,6 +51,7 @@ data class GalleryEntry(
     val isWifi: Boolean,
     val wifiDir: String = "100MSDCF",
     val sdUri: Uri? = null,
+    var isLive: Boolean = false,
     var thumbFile: File? = null,
     var meta: PhotoMeta? = null,
     var lookEvent: LookEvent? = null,
@@ -78,6 +81,8 @@ class GalleryPickerActivity : AppCompatActivity() {
     private var headJob: Job? = null
     private lateinit var adapter: ThumbAdapter
     private var savedNames = mutableSetOf<String>()
+    private var exporting = false
+    private var progressDialog: ExportProgressDialog? = null
     private var fallbackEvents = listOf<LookEvent>()
 
     private val openSdTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -210,6 +215,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                                             sizeBytes = sz,
                                             isWifi = true,
                                             wifiDir = dir,
+                                            isLive = LivePhoto.isLiveName(nm) || LivePhoto.isLiveDir(dir),
                                             thumbFile = thumb.takeIf { it.exists() && it.length() > 0 }
                                         )
                                     }
@@ -287,6 +293,18 @@ class GalleryPickerActivity : AppCompatActivity() {
                         }
                     }
                 }
+                // LivePhoto containers live at the card root: LIVPHOTO/LVxxxxx.JPG (8.3 name, see LivePhoto.mod)
+                for (d in root.listFiles()) {
+                    if (d.isDirectory && LivePhoto.isLiveDir(d.name)) {
+                        val subName = d.name ?: "LIVPHOTO"
+                        for (f in d.listFiles()) {
+                            val nm = f.name ?: continue
+                            if (f.isFile && (nm.endsWith(".jpg", true) || nm.endsWith(".jpeg", true))) {
+                                jpgs += subName to f
+                            }
+                        }
+                    }
+                }
                 val list = jpgs.map { (subName, f) ->
                     val nm = f.name ?: "photo.jpg"
                     val thumb = File(cacheDir, "sd_thumbs/${subName}_${nm}_${f.length()}.jpg")
@@ -297,6 +315,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                         isWifi = false,
                         wifiDir = subName,
                         sdUri = f.uri,
+                        isLive = LivePhoto.isLiveDir(subName) || LivePhoto.isLiveName(nm),
                         thumbFile = thumb.takeIf { it.exists() && it.length() > 0 }
                     )
                 }.sortedWith(compareByDescending<GalleryEntry> { it.wifiDir }.thenByDescending { it.name })
@@ -348,6 +367,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                             File(cacheDir, "sd_thumbs/${entry.wifiDir}_${entry.name}_${entry.sizeBytes}.jpg")
                         }
                         val info = ExifHeadParser.parseAndCacheThumb(headBytes, entry.name, outFile)
+                        if (!entry.isLive && LivePhoto.headLooksLive(headBytes)) entry.isLive = true
                         val fixedMeta = info.meta.copy(uri = entry.sdUri ?: Uri.EMPTY)
                         var ev = info.lookEvent
                         var st = info.status
@@ -377,6 +397,23 @@ class GalleryPickerActivity : AppCompatActivity() {
                                         rot.recycle()
                                         entry.thumbFile = outFile
                                     }
+                                }
+                            } catch (_: Exception) {
+                            }
+                        } else if (entry.isWifi) {
+                            // Wi-Fi fallback (live containers / JPEGs without an EXIF thumbnail):
+                            // decode the JPEG prefix already fetched by /api/head (truncated JPEGs
+                            // decode partially, which is plenty for a grid thumbnail).
+                            try {
+                                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                                val bmp = BitmapFactory.decodeByteArray(headBytes, 0, headBytes.size, opts)
+                                if (bmp != null) {
+                                    outFile.parentFile?.mkdirs()
+                                    FileOutputStream(outFile).use { fos ->
+                                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, fos)
+                                    }
+                                    bmp.recycle()
+                                    entry.thumbFile = outFile
                                 }
                             } catch (_: Exception) {
                             }
@@ -456,6 +493,9 @@ class GalleryPickerActivity : AppCompatActivity() {
         dialog.setContentView(view)
 
         val swUnsaved = view.findViewById<SwitchCompat>(R.id.swUnsavedOnly)
+        val swLive = view.findViewById<SwitchCompat>(R.id.swLiveTranscode)
+        swLive.isChecked = AppState.getLiveTranscode(this)
+        swLive.setOnCheckedChangeListener { _, checked -> AppState.setLiveTranscode(this, checked) }
         val llOpts = view.findViewById<LinearLayout>(R.id.llFilterOptions)
         val btnReset = view.findViewById<TextView>(R.id.btnSheetReset)
         val btnApply = view.findViewById<TextView>(R.id.btnSheetApply)
@@ -593,14 +633,14 @@ class GalleryPickerActivity : AppCompatActivity() {
             val entry = list[idx]
             loadJob?.cancel()
 
-            tvTitle.text = "${entry.name}  (${idx + 1}/${list.size})"
+            tvTitle.text = if (entry.isLive) "${entry.name} · LIVE  (${idx + 1}/${list.size})" else "${entry.name}  (${idx + 1}/${list.size})"
             updateSelectionUi(entry)
             ivPhoto.setImageBitmap(null)
             entry.thumbFile?.takeIf { it.exists() }?.let {
                 ivPhoto.setImageBitmap(BitmapFactory.decodeFile(it.absolutePath))
             }
             tvSource.text = entry.status.ifBlank { "EXIF 读取中" }
-            tvLook.text = entry.filterLabel()
+            tvLook.text = if (entry.isLive) "LivePhoto · 导出时压缩" else entry.filterLabel()
             val ev = entry.lookEvent
             tvSub.text = if (ev != null) "强度 ${ev.strength}%  ·  槽位 #${ev.slot}" else ""
             val m = entry.meta
@@ -687,11 +727,14 @@ class GalleryPickerActivity : AppCompatActivity() {
             name != "."
     }
 
-    private fun completeOriginal(file: File, bytes: Long): Boolean {
+    private fun completeOriginal(file: File, bytes: Long, live: Boolean = false): Boolean {
         if (bytes < 4 || !file.isFile || file.length() != bytes) return false
         return try {
             java.io.RandomAccessFile(file, "r").use {
                 if (it.readUnsignedShort() != 0xffd8) return false
+                // Live containers are  FFD8 ... FFD9 | MP4  — they do not end with FFD9, so only
+                // the JPEG SOI marker + exact length can be verified for them.
+                if (live) return true
                 it.seek(bytes - 2)
                 it.readUnsignedShort() == 0xffd9
             }
@@ -707,7 +750,7 @@ class GalleryPickerActivity : AppCompatActivity() {
             val dir = File(cacheDir, "wifi_photos_v3/$originalSession/${entry.wifiDir}/${entry.sizeBytes}")
             if (!dir.mkdirs() && !dir.isDirectory) return null
             val dst = File(dir, entry.name)
-            verifiedLengths[dst]?.let { if (completeOriginal(dst, it)) return dst }
+            verifiedLengths[dst]?.let { if (completeOriginal(dst, it, entry.isLive)) return dst }
             val encName = URLEncoder.encode(entry.name, "UTF-8")
             val encDir = URLEncoder.encode(entry.wifiDir, "UTF-8")
             val url = URL("$host/api/photo?name=$encName&dir=$encDir")
@@ -727,7 +770,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                             val bytes = conn.inputStream.use { input ->
                                 FileOutputStream(tmp).use { out -> input.copyTo(out) }
                             }
-                            if (bytes != expected || !completeOriginal(tmp, expected)) return@repeat
+                            if (bytes != expected || !completeOriginal(tmp, expected, entry.isLive)) return@repeat
                             if (dst.exists()) dst.delete()
                             if (!tmp.renameTo(dst)) return null
                             verifiedLengths[dst] = bytes
@@ -748,57 +791,408 @@ class GalleryPickerActivity : AppCompatActivity() {
         }
     }
 
+    private data class LiveExportSummary(
+        val ok: Boolean,
+        val inBytes: Long,
+        val outBytes: Long,
+        val note: String,
+        val remuxed: Boolean = false
+    )
+
+    private fun fmtMb(bytes: Long): String = String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0)
+
+    /**
+     * Rebuild an LVxxxxx.JPG into [outUri]: the cover JPEG stays byte-for-byte, the appended MP4
+     * is replaced by its optimized version (when it got smaller) and the XMP MicroVideoOffset is
+     * rewritten to the new MP4 size. Already-HEVC clips are remuxed bit-exact (audio PCM→AAC,
+     * rtmd dropped); H.264 clips are transcoded to HEVC by LivePhotoTranscoder. Everything is
+     * streamed; the 40-80 MB source is never loaded into memory.
+     */
+    private fun readFileHead(file: File, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream(maxBytes)
+        val buf = ByteArray(8192)
+        file.inputStream().use { ins ->
+            while (out.size() < maxBytes) {
+                val want = minOf(buf.size, maxBytes - out.size())
+                val n = ins.read(buf, 0, want)
+                if (n <= 0) break
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun exportLiveEntry(
+        e: GalleryEntry,
+        outUri: Uri,
+        transcode: Boolean,
+        localSrc: File? = null,
+        onProgress: ((Int) -> Unit)? = null
+    ): LiveExportSummary {
+        val uri = e.sdUri
+        if (uri == null && localSrc == null) return LiveExportSummary(false, 0, 0, "no uri")
+        val totalSize = if (localSrc != null) localSrc.length() else e.sizeBytes
+        fun openSrc(): java.io.InputStream? =
+            if (localSrc != null) localSrc.inputStream() else uri?.let { contentResolver.openInputStream(it) }
+        val head = if (localSrc != null) readFileHead(localSrc, 65536) else readFirstBytes(uri!!, 65536)
+        val layout = LivePhoto.parseHead(head, totalSize)
+            ?: return LiveExportSummary(false, 0, 0, "非 Live 结构")
+        val tmpDir = File(cacheDir, "live_tmp").apply { mkdirs() }
+        val srcMp4 = File(tmpDir, "src_${System.nanoTime()}.mp4")
+        val outMp4 = File(tmpDir, "out_${System.nanoTime()}.mp4")
+        try {
+            openSrc()?.use { ins ->
+                FileOutputStream(srcMp4).use { fos ->
+                    LivePhoto.copyRange(ins, layout.jpegLen, layout.mp4Size, fos)
+                }
+            } ?: return LiveExportSummary(false, 0, 0, "无法读取源文件")
+
+            var mp4File = srcMp4
+            var note = "原视频"
+            var remuxed = false
+            if (transcode) {
+                val oc = LivePhotoTranscoder.transcode(srcMp4, outMp4, onProgress = onProgress)
+                if (oc.ok && outMp4.length() > 0 && outMp4.length() < srcMp4.length()) {
+                    mp4File = outMp4
+                    remuxed = oc.remuxed
+                    note = (if (oc.remuxed) "HEVC 直拷 ${oc.fps}fps" else "${oc.codec} ${oc.fps}fps") +
+                        if (oc.audio) "+AAC" else "（无音轨）"
+                } else {
+                    note = "压缩未生效: ${oc.message}"
+                }
+            }
+            val newMp4Size = mp4File.length()
+            val xmp = LivePhoto.buildXmpSegment(newMp4Size)
+            val bodyLen = layout.jpegLen - layout.bodyStart
+            val expected = 2L + xmp.size + layout.keptLeadingSegments.size + bodyLen + newMp4Size
+
+            var written = 0L
+            contentResolver.openOutputStream(outUri)?.use { out ->
+                out.write(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
+                out.write(xmp)
+                out.write(layout.keptLeadingSegments)
+                written += 2L + xmp.size + layout.keptLeadingSegments.size
+                openSrc()?.use { ins ->
+                    written += LivePhoto.copyRange(ins, layout.bodyStart.toLong(), bodyLen, out)
+                } ?: return LiveExportSummary(false, 0, 0, "无法读取源文件")
+                written += mp4File.inputStream().use { it.copyTo(out, 1 shl 16) }
+                out.flush()
+            } ?: return LiveExportSummary(false, 0, 0, "无法打开相册输出流")
+            if (written != expected) {
+                return LiveExportSummary(false, totalSize, written, "回封大小不符 $written/$expected")
+            }
+            return LiveExportSummary(true, totalSize, expected, note, remuxed)
+        } finally {
+            srcMp4.delete()
+            outMp4.delete()
+        }
+    }
+
     private fun saveSelectedOriginals() {
         val sel = shownEntries.filter { it.selected }
         if (sel.isEmpty()) {
             Toast.makeText(this, "请先勾选要保存的照片", Toast.LENGTH_SHORT).show()
             return
         }
+        if (exporting) {
+            Toast.makeText(this, "正在导出，请稍候…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val liveSel = sel.filter { it.isLive }
+        if (liveSel.isEmpty()) {
+            startSaveOriginals(sel, AppState.getLiveTranscode(this))
+            return
+        }
+        val liveMb = liveSel.sumOf { it.sizeBytes }
+        AlertDialog.Builder(this)
+            .setTitle("检测到 ${liveSel.size} 张 Live 图")
+            .setMessage(
+                "是否在导出时压缩内嵌视频？（自动识别编码）\n\n" +
+                    "· 机内已是 HEVC：仅压缩，不重新编码视频（画质无损），丢多余元数据轨、声音转 AAC。\n" +
+                    "· 机内是 H.264：转码为 HEVC，体积约缩小 80–95%，画质略有损失、声音转 AAC 保留。\n\n" +
+                    "原 ${fmtMb(liveMb)}。\n" +
+                    "「原样保存」：保持相机原始文件大小。"
+            )
+            .setPositiveButton("压缩导出") { _, _ ->
+                AppState.setLiveTranscode(this, true)
+                startSaveOriginals(sel, true)
+            }
+            .setNeutralButton("原样保存") { _, _ ->
+                AppState.setLiveTranscode(this, false)
+                startSaveOriginals(sel, false)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun isDuplicateNameError(e: Throwable): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            if (t is android.database.sqlite.SQLiteConstraintException) return true
+            val m = t.message ?: ""
+            if (m.contains("UNIQUE constraint failed", true) || m.contains("SQLITE_CONSTRAINT", true)) return true
+            t = t.cause
+        }
+        return false
+    }
+
+    private fun withNumberSuffix(name: String, n: Int): String {
+        val dot = name.lastIndexOf('.')
+        return if (dot > 0) "${name.substring(0, dot)} ($n)${name.substring(dot)}" else "$name ($n)"
+    }
+
+    /**
+     * Insert a new MediaStore image row. Some ROMs (HyperOS) throw
+     * SQLiteConstraintException: UNIQUE constraint failed: files._data when a file with the same
+     * name already exists in Pictures/A7C原图 instead of auto-renaming, so retry with "name (1).ext"
+     * style suffixes and return the name that actually got accepted.
+     */
+    private fun insertPhotoRow(desiredName: String): Pair<Uri?, String> {
+        var candidate = desiredName
+        var n = 0
+        while (true) {
+            val cv = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, candidate)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                if (Build.VERSION.SDK_INT >= 29) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/A7C原图")
+                    // keep the row hidden from Gallery until the full LV (JPEG+MP4) is written
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+            }
+            try {
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                if (uri != null) return uri to candidate
+                if (n >= 200) return null to candidate
+            } catch (e: Exception) {
+                if (!isDuplicateNameError(e)) throw e
+            }
+            n++
+            candidate = withNumberSuffix(desiredName, n)
+        }
+    }
+
+    /**
+     * Flip IS_PENDING 1 -> 0 so MediaProvider rescans the finished file (size / dimensions / date
+     * taken) and Gallery can list it. Without this the freshly inserted row keeps its insert-time
+     * metadata (0 bytes) and the photo never shows up in the album. Also pokes MediaScanner as a
+     * belt-and-braces refresh for ROMs that skip the scan on pending-clear.
+     */
+    private fun finalizePhotoRow(uri: Uri, displayName: String): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) {
+            var ok = false
+            for (attempt in 0 until 3) {
+                try {
+                    val cv = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    val n = contentResolver.update(uri, cv, null, null)
+                    if (n >= 1) {
+                        ok = true
+                        break
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            if (!ok) return false
+        }
+        try {
+            val path = File(
+                Environment.getExternalStorageDirectory(),
+                "${Environment.DIRECTORY_PICTURES}/A7C原图/$displayName"
+            ).absolutePath
+            MediaScannerConnection.scanFile(applicationContext, arrayOf(path), arrayOf("image/jpeg"), null)
+        } catch (_: Exception) {
+        }
+        return true
+    }
+
+    private fun startSaveOriginals(sel: List<GalleryEntry>, liveTranscode: Boolean) {
         val host = AppState.getWifiHost(this)
+        exporting = true
         binding.progressBar.visibility = View.VISIBLE
         binding.progressBar.isIndeterminate = false
         binding.progressBar.max = sel.size
         binding.progressBar.progress = 0
+        val pd = ExportProgressDialog(this)
+        progressDialog = pd
+        pd.show()
+        pd.update(0, sel.size, sel.first().name, "准备中…", 0f)
 
         lifecycleScope.launch {
             val savedList = mutableListOf<String>()
-            withContext(Dispatchers.IO) {
-                for ((i, e) in sel.withIndex()) {
-                    val ok = try {
-                        val cv = ContentValues().apply {
-                            put(MediaStore.Images.Media.DISPLAY_NAME, e.name)
-                            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                            if (Build.VERSION.SDK_INT >= 29) {
-                                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/A7C原图")
+            val failures = mutableListOf<String>()
+            val renames = mutableListOf<String>()
+            var liveDone = 0
+            var liveRemux = 0
+            var liveReenc = 0
+            var liveFail = 0
+            var liveIn = 0L
+            var liveOut = 0L
+            try {
+                withContext(Dispatchers.IO) {
+                    for ((i, e) in sel.withIndex()) {
+                        runOnUiThread { pd.update(i, sel.size, e.name, "准备中…", 0f) }
+                        var liveSummary: LiveExportSummary? = null
+                        var failReason = ""
+                        var outUri: Uri? = null
+                        var savedAsName: String? = null
+                        var ok = false
+                        ok = try {
+                            val (rowUri, rowName) = insertPhotoRow(e.name)
+                            outUri = rowUri
+                            savedAsName = rowName
+                            val uriNow = outUri
+                            if (uriNow != null) {
+                                var wrote = false
+                                if (e.isLive && liveTranscode) {
+                                    runOnUiThread {
+                                        pd.update(
+                                            i, sel.size, e.name,
+                                            if (e.isWifi) "下载原图（Wi-Fi）" else "压缩视频", 0f
+                                        )
+                                    }
+                                    try {
+                                        val localSrc: File? = if (e.isWifi) {
+                                            downloadWifiOriginal(host, e)
+                                                ?: throw java.io.IOException("Wi-Fi 下载失败")
+                                        } else null
+                                        runOnUiThread { pd.update(i, sel.size, e.name, "压缩视频", 0f) }
+                                        val r = exportLiveEntry(e, uriNow, true, localSrc) { pct ->
+                                            runOnUiThread { pd.update(i, sel.size, e.name, "压缩视频", pct / 100f) }
+                                        }
+                                        if (r.ok) {
+                                            liveSummary = r
+                                            wrote = true
+                                        } else {
+                                            failReason = "压缩导出失败: ${r.note}"
+                                        }
+                                    } catch (ex: Exception) {
+                                        failReason = "压缩导出异常: ${ex.javaClass.simpleName}: ${ex.message}"
+                                    }
+                                }
+                                if (!wrote) {
+                                    // plain byte-for-byte copy (non-live originals, or Live fallback)
+                                    runOnUiThread {
+                                        pd.update(
+                                            i, sel.size, e.name,
+                                            if (e.isLive) "写入相册（原样保存）" else "写入相册", 0.35f
+                                        )
+                                    }
+                                    var copied = 0L
+                                    contentResolver.openOutputStream(uriNow)?.use { out ->
+                                        if (e.isWifi) {
+                                            val f = downloadWifiOriginal(host, e)
+                                                ?: throw java.io.IOException("Wi-Fi 下载失败")
+                                            f.inputStream().use { copied = it.copyTo(out) }
+                                        } else {
+                                            val su = e.sdUri ?: throw java.io.IOException("缺少来源 URI")
+                                            val ins = contentResolver.openInputStream(su)
+                                                ?: throw java.io.IOException("无法打开来源文件")
+                                            ins.use { copied = it.copyTo(out) }
+                                        }
+                                        out.flush()
+                                    } ?: throw java.io.IOException("无法打开相册输出流")
+                                    if (copied <= 0L) throw java.io.IOException("写入 0 字节")
+                                    if (!e.isWifi && e.sizeBytes > 0 && copied != e.sizeBytes) {
+                                        throw java.io.IOException("写入不完整 $copied/${e.sizeBytes}")
+                                    }
+                                    runOnUiThread { pd.update(i, sel.size, e.name, "写入相册", 0.9f) }
+                                }
+                                true
+                            } else {
+                                failReason = "无法在相册创建条目"
+                                false
+                            }
+                        } catch (ex: Exception) {
+                            if (failReason.isBlank()) {
+                                failReason = "${ex.javaClass.simpleName}: ${ex.message}"
+                            }
+                            false
+                        }
+                        // clear IS_PENDING so MediaProvider rescans the finished file and Gallery
+                        // actually lists it; if that fails the row would stay invisible -> fail
+                        if (ok) {
+                            val fu = outUri
+                            val fn = savedAsName
+                            if (fu != null && fn != null && !finalizePhotoRow(fu, fn)) {
+                                ok = false
+                                failReason = "相册条目落盘失败（无法清除 IS_PENDING）"
                             }
                         }
-                        val outUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                        if (outUri != null) {
-                            contentResolver.openOutputStream(outUri)?.use { out ->
-                                if (e.isWifi) {
-                                    val f = downloadWifiOriginal(host, e)
-                                    if (f != null) f.inputStream().use { it.copyTo(out) } else throw Exception("dl fail")
-                                } else {
-                                    e.sdUri?.let { su -> contentResolver.openInputStream(su)?.use { it.copyTo(out) } }
+                        if (!ok) {
+                            failures += "${e.name}：$failReason"
+                            // drop the empty MediaStore row left behind by the failed write
+                            outUri?.let { u ->
+                                try {
+                                    contentResolver.delete(u, null, null)
+                                } catch (_: Exception) {
                                 }
                             }
-                            true
-                        } else false
-                    } catch (_: Exception) {
-                        false
-                    }
-                    if (ok) savedList += e.name
-                    withContext(Dispatchers.Main) {
-                        binding.progressBar.progress = i + 1
+                        } else {
+                            savedList += e.name
+                            val sn = savedAsName
+                            if (sn != null && sn != e.name) renames += "${e.name} → $sn"
+                        }
+                        liveSummary?.let {
+                            liveDone++
+                            liveIn += it.inBytes
+                            liveOut += it.outBytes
+                            if (it.remuxed) liveRemux++ else liveReenc++
+                        }
+                        if (ok && e.isLive && liveTranscode && liveSummary == null) liveFail++
+                        runOnUiThread { pd.update(i + 1, sel.size, e.name, if (ok) "完成" else "失败，已跳过", 1f) }
+                        withContext(Dispatchers.Main) {
+                            binding.progressBar.progress = i + 1
+                        }
                     }
                 }
+                AppState.markSaved(this@GalleryPickerActivity, savedList)
+                savedNames = AppState.getSavedNames(this@GalleryPickerActivity)
+                adapter.notifyDataSetChanged()
+                pd.dismiss()
+                progressDialog = null
+                binding.progressBar.visibility = View.GONE
+                val liveNote = buildString {
+                    if (liveDone > 0) {
+                        val mix = buildString {
+                            if (liveRemux > 0) append("HEVC 直拷 $liveRemux 张")
+                            if (liveReenc > 0) {
+                                if (isNotEmpty()) append("、")
+                                append("转码 HEVC $liveReenc 张")
+                            }
+                        }
+                        append("，其中 Live 压缩 $liveDone 张（$mix，${fmtMb(liveIn)}→${fmtMb(liveOut)}）")
+                    }
+                    if (liveFail > 0) append("，$liveFail 张 Live 压缩失败已原样保存")
+                    if (renames.isNotEmpty()) append("，${renames.size} 张重名另存为（${renames.first()}${if (renames.size > 1) " 等" else ""}）")
+                }
+                Toast.makeText(
+                    this@GalleryPickerActivity,
+                    "已保存 ${savedList.size}/${sel.size} 张原图至 Pictures/A7C原图$liveNote",
+                    Toast.LENGTH_LONG
+                ).show()
+                if (failures.isNotEmpty()) {
+                    val msg = AlertDialog.Builder(this@GalleryPickerActivity)
+                        .setTitle("导出失败 ${failures.size} 张")
+                        .setMessage(failures.joinToString("\n\n"))
+                        .setPositiveButton("知道了", null)
+                        .create()
+                    msg.show()
+                    msg.findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)
+                }
+            } finally {
+                pd.dismiss()
+                progressDialog = null
+                binding.progressBar.visibility = View.GONE
+                exporting = false
             }
-            AppState.markSaved(this@GalleryPickerActivity, savedList)
-            savedNames = AppState.getSavedNames(this@GalleryPickerActivity)
-            binding.progressBar.visibility = View.GONE
-            adapter.notifyDataSetChanged()
-            Toast.makeText(this@GalleryPickerActivity, "已保存 ${savedList.size}/${sel.size} 张原图至 Pictures/A7C原图", Toast.LENGTH_LONG).show()
         }
+    }
+
+    override fun onDestroy() {
+        progressDialog?.dismiss()
+        progressDialog = null
+        exporting = false
+        super.onDestroy()
     }
 
     private fun sendSelectedToWatermark() {
@@ -810,7 +1204,17 @@ class GalleryPickerActivity : AppCompatActivity() {
         sendEntriesToWatermark(sel)
     }
 
-    private fun sendEntriesToWatermark(sel: List<GalleryEntry>) {
+    private fun sendEntriesToWatermark(all: List<GalleryEntry>) {
+        val liveSkipped = all.count { it.isLive }
+        val sel = all.filter { !it.isLive }
+        if (liveSkipped > 0) {
+            Toast.makeText(
+                this,
+                "Live 照片暂不支持加水印，已跳过 $liveSkipped 张（请用「保存原图」导出并自动转码）",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        if (sel.isEmpty()) return
         val host = AppState.getWifiHost(this)
         binding.progressBar.visibility = View.VISIBLE
         binding.progressBar.isIndeterminate = false
@@ -904,7 +1308,7 @@ class GalleryPickerActivity : AppCompatActivity() {
                 h.ivThumb.setImageDrawable(null)
             }
 
-            val badge = e.shortBadge()
+            val badge = if (e.isLive) "LIVE" else e.shortBadge()
             if (badge.isNotBlank()) {
                 h.tvLook.visibility = View.VISIBLE
                 h.tvLook.text = badge
