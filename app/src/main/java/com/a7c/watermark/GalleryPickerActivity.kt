@@ -815,16 +815,21 @@ class GalleryPickerActivity : AppCompatActivity() {
             val bodyLen = layout.jpegLen - layout.bodyStart
             val expected = 2L + xmp.size + layout.keptLeadingSegments.size + bodyLen + newMp4Size
 
+            var written = 0L
             contentResolver.openOutputStream(outUri)?.use { out ->
                 out.write(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
                 out.write(xmp)
                 out.write(layout.keptLeadingSegments)
+                written += 2L + xmp.size + layout.keptLeadingSegments.size
                 contentResolver.openInputStream(uri)?.use { ins ->
-                    LivePhoto.copyRange(ins, layout.bodyStart.toLong(), bodyLen, out)
-                } ?: throw java.io.IOException("无法读取源文件")
-                mp4File.inputStream().use { it.copyTo(out, 1 shl 16) }
+                    written += LivePhoto.copyRange(ins, layout.bodyStart.toLong(), bodyLen, out)
+                } ?: return LiveExportSummary(false, 0, 0, "无法读取源文件")
+                written += mp4File.inputStream().use { it.copyTo(out, 1 shl 16) }
                 out.flush()
-            } ?: return LiveExportSummary(false, 0, 0, "无法写入相册")
+            } ?: return LiveExportSummary(false, 0, 0, "无法打开相册输出流")
+            if (written != expected) {
+                return LiveExportSummary(false, totalSize, written, "回封大小不符 $written/$expected")
+            }
             return LiveExportSummary(true, totalSize, expected, note)
         } finally {
             srcMp4.delete()
@@ -881,6 +886,7 @@ class GalleryPickerActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val savedList = mutableListOf<String>()
+            val failures = mutableListOf<String>()
             var liveDone = 0
             var liveFail = 0
             var liveIn = 0L
@@ -890,6 +896,8 @@ class GalleryPickerActivity : AppCompatActivity() {
                     for ((i, e) in sel.withIndex()) {
                         runOnUiThread { pd.update(i, sel.size, e.name, "准备中…", 0f) }
                         var liveSummary: LiveExportSummary? = null
+                        var failReason = ""
+                        var outUri: Uri? = null
                         val ok = try {
                             val cv = ContentValues().apply {
                                 put(MediaStore.Images.Media.DISPLAY_NAME, e.name)
@@ -898,19 +906,24 @@ class GalleryPickerActivity : AppCompatActivity() {
                                     put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/A7C原图")
                                 }
                             }
-                            val outUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                            if (outUri != null) {
+                            outUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                            val uriNow = outUri
+                            if (uriNow != null) {
                                 var wrote = false
                                 if (e.isLive && !e.isWifi && liveTranscode) {
+                                    runOnUiThread { pd.update(i, sel.size, e.name, "转码 HEVC", 0f) }
                                     try {
-                                        val r = exportLiveEntry(e, outUri, true) { pct ->
+                                        val r = exportLiveEntry(e, uriNow, true) { pct ->
                                             runOnUiThread { pd.update(i, sel.size, e.name, "转码 HEVC", pct / 100f) }
                                         }
                                         if (r.ok) {
                                             liveSummary = r
                                             wrote = true
+                                        } else {
+                                            failReason = "转码导出失败: ${r.note}"
                                         }
-                                    } catch (_: Exception) {
+                                    } catch (ex: Exception) {
+                                        failReason = "转码导出异常: ${ex.javaClass.simpleName}: ${ex.message}"
                                     }
                                 }
                                 if (!wrote) {
@@ -921,22 +934,49 @@ class GalleryPickerActivity : AppCompatActivity() {
                                             if (e.isLive) "写入相册（原样保存）" else "写入相册", 0.35f
                                         )
                                     }
-                                    contentResolver.openOutputStream(outUri)?.use { out ->
+                                    var copied = 0L
+                                    contentResolver.openOutputStream(uriNow)?.use { out ->
                                         if (e.isWifi) {
                                             val f = downloadWifiOriginal(host, e)
-                                            if (f != null) f.inputStream().use { it.copyTo(out) } else throw Exception("dl fail")
+                                                ?: throw java.io.IOException("Wi-Fi 下载失败")
+                                            f.inputStream().use { copied = it.copyTo(out) }
                                         } else {
-                                            e.sdUri?.let { su -> contentResolver.openInputStream(su)?.use { it.copyTo(out) } }
+                                            val su = e.sdUri ?: throw java.io.IOException("缺少来源 URI")
+                                            val ins = contentResolver.openInputStream(su)
+                                                ?: throw java.io.IOException("无法打开来源文件")
+                                            ins.use { copied = it.copyTo(out) }
                                         }
+                                        out.flush()
+                                    } ?: throw java.io.IOException("无法打开相册输出流")
+                                    if (copied <= 0L) throw java.io.IOException("写入 0 字节")
+                                    if (!e.isWifi && e.sizeBytes > 0 && copied != e.sizeBytes) {
+                                        throw java.io.IOException("写入不完整 $copied/${e.sizeBytes}")
                                     }
                                     runOnUiThread { pd.update(i, sel.size, e.name, "写入相册", 0.9f) }
                                 }
                                 true
-                            } else false
-                        } catch (_: Exception) {
+                            } else {
+                                failReason = "无法在相册创建条目"
+                                false
+                            }
+                        } catch (ex: Exception) {
+                            if (failReason.isBlank()) {
+                                failReason = "${ex.javaClass.simpleName}: ${ex.message}"
+                            }
                             false
                         }
-                        if (ok) savedList += e.name
+                        if (!ok) {
+                            failures += "${e.name}：$failReason"
+                            // drop the empty MediaStore row left behind by the failed write
+                            outUri?.let { u ->
+                                try {
+                                    contentResolver.delete(u, null, null)
+                                } catch (_: Exception) {
+                                }
+                            }
+                        } else {
+                            savedList += e.name
+                        }
                         liveSummary?.let {
                             liveDone++
                             liveIn += it.inBytes
@@ -964,6 +1004,15 @@ class GalleryPickerActivity : AppCompatActivity() {
                     "已保存 ${savedList.size}/${sel.size} 张原图至 Pictures/A7C原图$liveNote",
                     Toast.LENGTH_LONG
                 ).show()
+                if (failures.isNotEmpty()) {
+                    val msg = AlertDialog.Builder(this@GalleryPickerActivity)
+                        .setTitle("导出失败 ${failures.size} 张")
+                        .setMessage(failures.joinToString("\n\n"))
+                        .setPositiveButton("知道了", null)
+                        .create()
+                    msg.show()
+                    msg.findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)
+                }
             } finally {
                 pd.dismiss()
                 progressDialog = null
