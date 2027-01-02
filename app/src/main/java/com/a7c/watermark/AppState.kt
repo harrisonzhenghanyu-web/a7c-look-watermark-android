@@ -9,6 +9,7 @@ object AppState {
     private const val KEY_WIFI_HOST = "wifi_host"
     private const val KEY_SAVED = "saved_names"
     private const val KEY_MARKET_URL = "market_catalog_url"
+    private const val KEY_LIVE_TRANSCODE = "live_transcode"
 
     const val DEFAULT_MARKET_CATALOG_URL =
         "https://raw.githubusercontent.com/harrisonzhenghanyu-web/a7c-look-market/main/catalog.json"
@@ -51,6 +52,17 @@ object AppState {
         cur.addAll(names)
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putStringSet(KEY_SAVED, cur)
+            .apply()
+    }
+
+    fun getLiveTranscode(ctx: Context): Boolean {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_LIVE_TRANSCODE, true)
+    }
+
+    fun setLiveTranscode(ctx: Context, enabled: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_LIVE_TRANSCODE, enabled)
             .apply()
     }
 
